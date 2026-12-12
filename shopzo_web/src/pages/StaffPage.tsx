@@ -10,19 +10,13 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import { Staff } from '../types';
-
-const AVAILABLE_PERMISSIONS = [
-  { id: 'BILLING_CREATE', label: 'POS Billing', desc: 'Can process sales and issue invoices' },
-  { id: 'INVENTORY_ADD', label: 'Add Products', desc: 'Can add new catalog items & inventory' },
-  { id: 'INVENTORY_EDIT', label: 'Edit Products & Stock', desc: 'Can update prices, names, and stock levels' },
-  { id: 'INVENTORY_DELETE', label: 'Delete Products', desc: 'Can remove products from store catalog' },
-  { id: 'REPORTS_VIEW', label: 'View Reports & Analytics', desc: 'Can inspect revenue, margins, and sales stats' },
-  { id: 'TEAM_MANAGE', label: 'Manage Staff Members', desc: 'Can invite or remove other staff members' },
-];
+import { AVAILABLE_PERMISSIONS } from '../utils/permissions';
 
 export const StaffPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { staffList, addStaffMember, removeStaffMember, updateStaffRolePermissions, showToast } = useApp();
+  const canManageTeam = hasPermission('TEAM_MANAGE');
+  const canEditPermissions = hasPermission(['TEAM_MANAGE', 'TEAM_EDIT_PERMISSIONS']);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingStaff, setEditingStaff] = useState<Staff | null>(null);
@@ -111,9 +105,11 @@ export const StaffPage: React.FC = () => {
             Control team access, assign cashier or manager roles, and enforce permissions
           </p>
         </div>
-        <button onClick={handleOpenAdd} className="btn btn-primary">
-          <UserPlus size={16} /> Add Team Member
-        </button>
+        {canManageTeam && (
+          <button onClick={handleOpenAdd} className="btn btn-primary">
+            <UserPlus size={16} /> Add Team Member
+          </button>
+        )}
       </div>
 
       {/* Staff Grid */}
@@ -196,21 +192,25 @@ export const StaffPage: React.FC = () => {
               </div>
 
               {/* Actions Footer */}
-              {!isOwner && (
+              {!isOwner && (canEditPermissions || canManageTeam) && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--surface-border)', paddingTop: '14px', marginTop: '12px' }}>
-                  <button 
-                    onClick={() => handleOpenEdit(member)} 
-                    className="btn btn-outline btn-sm"
-                  >
-                    <Key size={14} /> Permissions
-                  </button>
-                  <button 
-                    onClick={() => handleDeleteStaff(member.staffId, member.name)} 
-                    className="btn btn-outline btn-sm"
-                    style={{ color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.3)' }}
-                  >
-                    <Trash2 size={14} /> Remove
-                  </button>
+                  {canEditPermissions && (
+                    <button 
+                      onClick={() => handleOpenEdit(member)} 
+                      className="btn btn-outline btn-sm"
+                    >
+                      <Key size={14} /> Permissions
+                    </button>
+                  )}
+                  {canManageTeam && (
+                    <button 
+                      onClick={() => handleDeleteStaff(member.staffId, member.name)} 
+                      className="btn btn-outline btn-sm"
+                      style={{ color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.3)' }}
+                    >
+                      <Trash2 size={14} /> Remove
+                    </button>
+                  )}
                 </div>
               )}
             </div>

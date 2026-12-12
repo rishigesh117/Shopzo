@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
 import { X, CreditCard, Banknote, QrCode } from 'lucide-react';
-import { Customer } from '../types';
+import { Customer, Bill } from '../types';
 import { formatMoney, parseMoneyToPaise } from '../utils/format';
 
 interface PaymentModalProps {
-  customer: Customer;
+  customer?: Customer;
+  bill?: Bill;
   onSave: (amountPaise: number, method: 'CASH' | 'UPI' | 'CARD') => Promise<void>;
   onClose: () => void;
 }
 
-export const PaymentModal: React.FC<PaymentModalProps> = ({ customer, onSave, onClose }) => {
-  const [amount, setAmount] = useState((customer.outstandingDuePaise / 100).toString());
+export const PaymentModal: React.FC<PaymentModalProps> = ({ customer, bill, onSave, onClose }) => {
+  const duePaise = bill ? bill.pendingAmountPaise : (customer?.outstandingDuePaise || 0);
+  const [amount, setAmount] = useState((duePaise / 100).toString());
   const [method, setMethod] = useState<'CASH' | 'UPI' | 'CARD'>('CASH');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,11 +24,16 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ customer, onSave, on
       setError('Please enter a valid payment amount greater than zero');
       return;
     }
+    const paise = parseMoneyToPaise(parsed);
+    if (bill && paise > duePaise) {
+      setError(`Amount cannot exceed pending balance of ${formatMoney(duePaise)}`);
+      return;
+    }
 
     setIsSubmitting(true);
     setError(null);
     try {
-      await onSave(parseMoneyToPaise(parsed), method);
+      await onSave(paise, method);
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to record payment');
@@ -40,8 +47,12 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ customer, onSave, on
       <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 24px', borderBottom: '1px solid var(--surface-border)' }}>
           <div>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Record Payment</h3>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Customer: {customer.name}</p>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>
+              {bill ? `Collect Payment — ${bill.billNumber}` : 'Record Payment'}
+            </h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              Customer: {bill ? (bill.customerNameSnapshot || 'Walk-in Customer') : customer?.name}
+            </p>
           </div>
           <button onClick={onClose} className="btn btn-outline btn-sm btn-icon">
             <X size={18} />
@@ -56,15 +67,36 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ customer, onSave, on
           )}
 
           {/* Due Info Card */}
-          <div style={{ padding: '14px', background: 'var(--surface-raised)', borderRadius: 'var(--radius-md)', marginBottom: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Current Due:</span>
-            <span style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--danger)' }}>
-              {formatMoney(customer.outstandingDuePaise)}
-            </span>
+          <div style={{ padding: '14px', background: 'var(--surface-raised)', borderRadius: 'var(--radius-md)', marginBottom: '18px' }}>
+            {bill && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                <span>Bill Total: <strong>{formatMoney(bill.grandTotalPaise)}</strong></span>
+                <span>Already Paid: <strong>{formatMoney(bill.paidAmountPaise)}</strong></span>
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                {bill ? 'Pending Balance:' : 'Current Due:'}
+              </span>
+              <span style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--danger)' }}>
+                {formatMoney(duePaise)}
+              </span>
+            </div>
           </div>
 
           <div className="form-group">
-            <label className="form-label">Payment Amount (₹) *</label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+              <label className="form-label" style={{ margin: 0 }}>Payment Amount (₹) *</label>
+              {duePaise > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAmount((duePaise / 100).toString())}
+                  style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--primary)' }}
+                >
+                  Full ({formatMoney(duePaise)})
+                </button>
+              )}
+            </div>
             <input
               type="number"
               step="0.01"

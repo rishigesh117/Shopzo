@@ -38,6 +38,10 @@ class InMemoryDb {
   billItems: Map<string, any> = new Map();
   payments: Map<string, any> = new Map();
   returns: Map<string, any> = new Map();
+  suppliers: Map<string, any> = new Map();
+  purchaseBills: Map<string, any> = new Map();
+  supplierPayments: Map<string, any> = new Map();
+  expenses: Map<string, any> = new Map();
 
   constructor() {
     this.loadFromDisk();
@@ -58,6 +62,10 @@ class InMemoryDb {
         billItems: Array.from(this.billItems.entries()),
         payments: Array.from(this.payments.entries()),
         returns: Array.from(this.returns.entries()),
+        suppliers: Array.from(this.suppliers.entries()),
+        purchaseBills: Array.from(this.purchaseBills.entries()),
+        supplierPayments: Array.from(this.supplierPayments.entries()),
+        expenses: Array.from(this.expenses.entries()),
       };
       fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
     } catch (e) {
@@ -81,6 +89,10 @@ class InMemoryDb {
         if (data.billItems) this.billItems = new Map(data.billItems);
         if (data.payments) this.payments = new Map(data.payments);
         if (data.returns) this.returns = new Map(data.returns);
+        if (data.suppliers) this.suppliers = new Map(data.suppliers);
+        if (data.purchaseBills) this.purchaseBills = new Map(data.purchaseBills);
+        if (data.supplierPayments) this.supplierPayments = new Map(data.supplierPayments);
+        if (data.expenses) this.expenses = new Map(data.expenses);
       }
     } catch (e) {
       console.warn('Could not load persistent shopzo_data.json:', e);
@@ -216,16 +228,135 @@ class InMemoryDb {
     this.billItems.clear();
     this.payments.clear();
     this.returns.clear();
+    this.suppliers.clear();
+    this.purchaseBills.clear();
+    this.supplierPayments.clear();
+    this.expenses.clear();
     this.seedDefaults();
     this.saveToDisk();
   }
 }
 
 export const memoryDb = new InMemoryDb();
-export let useMemoryDb = process.env.NODE_ENV === 'test' || false;
+export let useMemoryDb = process.env.NODE_ENV === 'test' || process.env.USE_MEMORY_DB === 'true';
 
 export function setUseMemoryDb(val: boolean) {
   useMemoryDb = val;
+}
+
+let schemaEnsurePromise: Promise<void> | null = null;
+
+/** Idempotently creates new tables and columns in PostgreSQL on cloud cold starts. */
+export async function ensureCloudSchema(): Promise<void> {
+  if (useMemoryDb) return;
+  if (schemaEnsurePromise) return schemaEnsurePromise;
+
+  schemaEnsurePromise = (async () => {
+    try {
+      await pool.query(`
+        ALTER TABLE products ADD COLUMN IF NOT EXISTS barcode VARCHAR(100);
+        ALTER TABLE products ADD COLUMN IF NOT EXISTS price_tiers JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE bills ADD COLUMN IF NOT EXISTS discount_paise BIGINT NOT NULL DEFAULT 0;
+        ALTER TABLE bills ADD COLUMN IF NOT EXISTS round_off_paise BIGINT NOT NULL DEFAULT 0;
+        ALTER TABLE bills ADD COLUMN IF NOT EXISTS received_amount_paise BIGINT NOT NULL DEFAULT 0;
+        ALTER TABLE bills ADD COLUMN IF NOT EXISTS change_returned_paise BIGINT NOT NULL DEFAULT 0;
+        ALTER TABLE bills ADD COLUMN IF NOT EXISTS payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH';
+        ALTER TABLE bills ADD COLUMN IF NOT EXISTS split_payments JSONB;
+
+        CREATE TABLE IF NOT EXISTS stock_movements (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          product_id VARCHAR(64) NOT NULL,
+          type VARCHAR(20) NOT NULL,
+          quantity NUMERIC(12, 3) NOT NULL,
+          reason VARCHAR(255),
+          created_at BIGINT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS returns (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          bill_id VARCHAR(64) NOT NULL,
+          bill_item_id VARCHAR(64) NOT NULL,
+          product_id VARCHAR(64) NOT NULL,
+          quantity_returned NUMERIC(12, 3) NOT NULL,
+          refund_amount_paise BIGINT NOT NULL,
+          stock_restored BOOLEAN NOT NULL DEFAULT TRUE,
+          reason VARCHAR(255),
+          created_at BIGINT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS suppliers (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          name VARCHAR(100) NOT NULL,
+          mobile_number VARCHAR(20) NOT NULL DEFAULT '',
+          address VARCHAR(255),
+          total_purchase_paise BIGINT NOT NULL DEFAULT 0,
+          outstanding_payable_paise BIGINT NOT NULL DEFAULT 0,
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL,
+          deleted BOOLEAN NOT NULL DEFAULT FALSE
+        );
+
+        CREATE TABLE IF NOT EXISTS purchase_bills (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          purchase_number VARCHAR(50) NOT NULL,
+          supplier_id VARCHAR(64) NOT NULL,
+          supplier_name_snapshot VARCHAR(100) NOT NULL DEFAULT '',
+          items JSONB NOT NULL DEFAULT '[]'::jsonb,
+          total_amount_paise BIGINT NOT NULL DEFAULT 0,
+          paid_amount_paise BIGINT NOT NULL DEFAULT 0,
+          pending_amount_paise BIGINT NOT NULL DEFAULT 0,
+          payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+          payment_status VARCHAR(20) NOT NULL DEFAULT 'PAID',
+          notes VARCHAR(255),
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS supplier_payments (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          supplier_id VARCHAR(64) NOT NULL,
+          purchase_bill_id VARCHAR(64),
+          amount_paise BIGINT NOT NULL,
+          payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+          notes VARCHAR(255),
+          created_at BIGINT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS expenses (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          category VARCHAR(50) NOT NULL,
+          title VARCHAR(150) NOT NULL,
+          amount_paise BIGINT NOT NULL,
+          payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+          notes VARCHAR(255),
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL,
+          deleted BOOLEAN NOT NULL DEFAULT FALSE
+        );
+      `);
+    } catch (err: any) {
+      schemaEnsurePromise = null;
+      console.warn('Cloud schema migration skipped/failed:', err?.message || err);
+    }
+  })();
+
+  return schemaEnsurePromise;
+}
+
+// Probe PostgreSQL once on startup so unreachable DBs switch to disk-backed memoryDb immediately
+if (!useMemoryDb) {
+  pool.query('SELECT 1')
+    .then(() => ensureCloudSchema())
+    .catch((err) => {
+      console.warn('PostgreSQL unavailable at startup, using persistent memoryDb:', err?.message || err);
+      setUseMemoryDb(true);
+    });
 }
 
 export async function query(text: string, params: any[] = []): Promise<{ rows: any[] }> {

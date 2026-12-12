@@ -1,4 +1,21 @@
-import { User, Shop, Product, Category, Customer, Bill, BillItem, Payment, Staff, SyncOperation } from '../types';
+import {
+  User,
+  Shop,
+  Product,
+  Category,
+  Customer,
+  Bill,
+  BillItem,
+  Payment,
+  Staff,
+  SyncOperation,
+  StockMovement,
+  ReturnRecord,
+  Supplier,
+  PurchaseBill,
+  SupplierPayment,
+  Expense
+} from '../types';
 
 const DEFAULT_API_URL = 'https://shopzo-nine.vercel.app';
 
@@ -32,11 +49,11 @@ export class ApiClient {
   }
 
   private getToken(): string | null {
-    return localStorage.getItem('shopzo_token');
+    return sessionStorage.getItem('shopzo_token');
   }
 
   private getShopId(): string | null {
-    return localStorage.getItem('shopzo_shop_id');
+    return sessionStorage.getItem('shopzo_shop_id');
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -183,7 +200,12 @@ export class ApiClient {
     bills: Bill[];
     billItems: BillItem[];
     payments: Payment[];
-    returns: any[];
+    stockMovements: StockMovement[];
+    returns: ReturnRecord[];
+    suppliers: Supplier[];
+    purchaseBills: PurchaseBill[];
+    supplierPayments: SupplierPayment[];
+    expenses: Expense[];
   }> {
     const res = await this.request<any>(`/api/sync/pull?since=${since}`);
     if (res && res.delta) {
@@ -195,7 +217,12 @@ export class ApiClient {
         bills: res.delta.bills || [],
         billItems: res.delta.billItems || [],
         payments: res.delta.payments || [],
+        stockMovements: res.delta.stockMovements || [],
         returns: res.delta.returns || [],
+        suppliers: res.delta.suppliers || [],
+        purchaseBills: res.delta.purchaseBills || [],
+        supplierPayments: res.delta.supplierPayments || [],
+        expenses: res.delta.expenses || [],
       };
     }
     return {
@@ -206,7 +233,12 @@ export class ApiClient {
       bills: res?.bills || [],
       billItems: res?.billItems || [],
       payments: res?.payments || [],
+      stockMovements: res?.stockMovements || [],
       returns: res?.returns || [],
+      suppliers: res?.suppliers || [],
+      purchaseBills: res?.purchaseBills || [],
+      supplierPayments: res?.supplierPayments || [],
+      expenses: res?.expenses || [],
     };
   }
 

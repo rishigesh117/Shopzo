@@ -108,7 +108,7 @@ export async function authorizeShopAccess(req: AuthenticatedRequest, res: Respon
 /**
  * Middleware 3: Enforce Granular Staff Permission
  */
-export function requirePermission(requiredPermission: string) {
+export function requirePermission(...requiredPermissions: string[]) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.user) {
       return res.status(401).json({ error: 'Unauthorized' });
@@ -120,10 +120,10 @@ export function requirePermission(requiredPermission: string) {
     }
 
     const perms = req.permissions || [];
-    if (perms.includes('ALL') || perms.includes(requiredPermission)) {
+    if (perms.includes('ALL') || requiredPermissions.some(p => perms.includes(p))) {
       return next();
     }
 
-    return res.status(403).json({ error: `Forbidden: Missing required permission '${requiredPermission}'` });
+    return res.status(403).json({ error: `Forbidden: Missing required permission '${requiredPermissions.join(' or ')}'` });
   };
 }

@@ -9,71 +9,106 @@ import {
   CreditCard, 
   Banknote, 
   Smartphone, 
-  BookOpen 
+  BookOpen,
+  Wallet,
+  Truck
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { formatMoney } from '../utils/format';
+import { formatMoney, getUnitConversionFactor, normalizePaymentMethod } from '../utils/format';
 
 type DateRangeFilter = 'TODAY' | 'WEEK' | 'MONTH' | 'ALL';
 
 export const ReportsPage: React.FC = () => {
-  const { bills, products, categories } = useApp();
+  const { bills, products, categories, payments, expenses, suppliers, purchaseBills } = useApp();
   const [rangeFilter, setRangeFilter] = useState<DateRangeFilter>('ALL');
+
+  const rangeStart = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (rangeFilter === 'TODAY') return startOfToday;
+    if (rangeFilter === 'WEEK') return startOfToday - 7 * 24 * 60 * 60 * 1000;
+    if (rangeFilter === 'MONTH') return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    return 0;
+  }, [rangeFilter]);
 
   // Filter bills by date range
   const filteredBills = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const startOfWeek = startOfToday - 7 * 24 * 60 * 60 * 1000;
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    return bills.filter((b) => b.createdAt >= rangeStart);
+  }, [bills, rangeStart]);
 
-    return bills.filter(b => {
-      const billTime = b.createdAt;
-      if (rangeFilter === 'TODAY') return billTime >= startOfToday;
-      if (rangeFilter === 'WEEK') return billTime >= startOfWeek;
-      if (rangeFilter === 'MONTH') return billTime >= startOfMonth;
-      return true;
-    });
-  }, [bills, rangeFilter]);
+  const periodExpensesPaise = useMemo(() => {
+    return expenses
+      .filter((e) => e.createdAt >= rangeStart)
+      .reduce((sum, e) => sum + (Number(e.amountPaise) || 0), 0);
+  }, [expenses, rangeStart]);
+
+  const periodPurchasesPaise = useMemo(() => {
+    return purchaseBills
+      .filter((pb) => pb.createdAt >= rangeStart)
+      .reduce((sum, pb) => sum + (Number(pb.totalAmountPaise) || 0), 0);
+  }, [purchaseBills, rangeStart]);
+
+  const totalPayablesPaise = useMemo(() => {
+    return suppliers.reduce((sum, s) => sum + Math.max(0, Number(s.outstandingPayablePaise) || 0), 0);
+  }, [suppliers]);
 
   // Aggregate metrics
   const totalSales = useMemo(() => {
     return filteredBills.reduce((acc, b) => acc + (b.grandTotalPaise || b.totalAmount || 0), 0);
   }, [filteredBills]);
 
-  // Estimate Profit: using product buying prices vs item selling prices
+  // Estimate Profit: using product buying prices adjusted for unit conversion (e.g. GRAM vs KG)
   const totalProfit = useMemo(() => {
     let profit = 0;
 
     filteredBills.forEach(b => {
       b.items?.forEach(item => {
         const prod = products.find(p => p.id === item.productId);
-        const buyingPrice = prod ? prod.buyingPricePaise : (item.buyingPricePaise || Math.round(item.sellingPricePaise * 0.7));
-        const itemCost = buyingPrice * item.quantity;
-        const itemRevenue = item.subtotalPaise || (item.sellingPricePaise * item.quantity);
+        const qty = Number(item.quantity) || 0;
+        const factor = prod ? getUnitConversionFactor(prod.unit, item.unit) : 1;
+        const baseBuyingPrice = prod ? (Number(prod.buyingPricePaise) || 0) : (Number(item.buyingPricePaise) || 0);
+        const itemCost = baseBuyingPrice * qty * factor;
+        const itemRevenue = Number(item.subtotalPaise ?? (Number(item.sellingPricePaise) * qty)) || 0;
         profit += (itemRevenue - itemCost);
       });
     });
 
-    return profit > 0 ? profit : 0;
+    return Math.round(profit);
   }, [filteredBills, products]);
 
   const profitMarginPercent = totalSales > 0 ? ((totalProfit / totalSales) * 100).toFixed(1) : '0';
+  const netProfit = totalProfit - periodExpensesPaise;
+  const netMarginPercent = totalSales > 0 ? ((netProfit / totalSales) * 100).toFixed(1) : '0';
 
-  // Payment Breakdown
+  // Payment Breakdown (distributing SPLIT bills across their Cash/UPI/Card legs)
   const paymentBreakdown = useMemo(() => {
     const stats: Record<string, number> = { CASH: 0, UPI: 0, CARD: 0, KHATA: 0 };
     filteredBills.forEach(b => {
-      const method = b.paymentMethod?.toUpperCase() || 'CASH';
-      const amount = b.grandTotalPaise || b.totalAmount || 0;
-      if (stats[method] !== undefined) {
-        stats[method] += amount;
-      } else {
-        stats['CASH'] += amount;
+      const normalized = normalizePaymentMethod(b.paymentMethod);
+      const amount = Number(b.grandTotalPaise ?? b.totalAmount ?? 0);
+      if (normalized === 'SPLIT') {
+        const legs = b.splitPayments && b.splitPayments.length > 0
+          ? b.splitPayments
+          : payments.filter((p) => p.billId === b.id).map((p) => ({ method: p.paymentMethod, amountPaise: p.amountPaise }));
+        if (legs.length > 0) {
+          legs.forEach((leg) => {
+            const legBucket = normalizePaymentMethod(leg.method);
+            if (stats[legBucket] !== undefined) {
+              stats[legBucket] += Number(leg.amountPaise) || 0;
+            }
+          });
+          const pending = Number(b.pendingAmountPaise) || 0;
+          if (pending > 0) {
+            stats['KHATA'] += pending;
+          }
+          return;
+        }
       }
+      const bucket = normalized === 'SPLIT' ? 'CASH' : normalized;
+      stats[bucket] = (stats[bucket] || 0) + amount;
     });
     return stats;
-  }, [filteredBills]);
+  }, [filteredBills, payments]);
 
   // Category Breakdown
   const categoryBreakdown = useMemo(() => {
@@ -92,9 +127,10 @@ export const ReportsPage: React.FC = () => {
         if (!stats[catId]) {
           stats[catId] = { name: 'General', revenue: 0, quantity: 0 };
         }
-        const revenue = item.subtotalPaise || (item.sellingPricePaise * item.quantity);
+        const qty = Number(item.quantity) || 0;
+        const revenue = Number(item.subtotalPaise ?? (Number(item.sellingPricePaise) * qty)) || 0;
         stats[catId].revenue += revenue;
-        stats[catId].quantity += item.quantity;
+        stats[catId].quantity += prod ? Math.round(qty * getUnitConversionFactor(prod.unit, item.unit) * 1000) / 1000 : qty;
       });
     });
 
@@ -174,8 +210,13 @@ export const ReportsPage: React.FC = () => {
                 .concat([
                   `"Period","${rangeFilter}"`,
                   `"Total Revenue (Rs)","${(totalSales/100).toFixed(2)}"`,
-                  `"Estimated Profit (Rs)","${(totalProfit/100).toFixed(2)}"`,
-                  `"Profit Margin","${profitMarginPercent}%"`,
+                  `"Estimated Gross Profit (Rs)","${(totalProfit/100).toFixed(2)}"`,
+                  `"Gross Profit Margin","${profitMarginPercent}%"`,
+                  `"Operating Expenses (Rs)","${(periodExpensesPaise/100).toFixed(2)}"`,
+                  `"True Net Profit (Rs)","${(netProfit/100).toFixed(2)}"`,
+                  `"Net Profit Margin","${netMarginPercent}%"`,
+                  `"Total Purchases (Rs)","${(periodPurchasesPaise/100).toFixed(2)}"`,
+                  `"Supplier Payables Due (Rs)","${(totalPayablesPaise/100).toFixed(2)}"`,
                   `"Total Invoices","${filteredBills.length}"`,
                   `"Inventory Cost Value (Rs)","${(inventoryValuation.costValue/100).toFixed(2)}"`,
                   `"Inventory Retail Value (Rs)","${(inventoryValuation.retailValue/100).toFixed(2)}"`
@@ -224,6 +265,55 @@ export const ReportsPage: React.FC = () => {
           </div>
           <div style={{ marginTop: '12px', fontSize: '0.8rem', color: 'var(--success)', fontWeight: 600 }}>
             {profitMarginPercent}% average margin
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Wallet size={22} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Shop Expenses</div>
+              <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--danger)' }}>{formatMoney(periodExpensesPaise)}</div>
+            </div>
+          </div>
+          <div style={{ marginTop: '12px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            Purchases: {formatMoney(periodPurchasesPaise)}
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: netProfit >= 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)', color: netProfit >= 0 ? 'var(--success)' : 'var(--danger)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <TrendingUp size={22} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>True Net Profit</div>
+              <div style={{ fontSize: '1.5rem', fontWeight: 800, color: netProfit >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                {formatMoney(netProfit)}
+              </div>
+            </div>
+          </div>
+          <div style={{ marginTop: '12px', fontSize: '0.8rem', color: netProfit >= 0 ? 'var(--success)' : 'var(--danger)', fontWeight: 600 }}>
+            {netMarginPercent}% net margin after expenses
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: totalPayablesPaise > 0 ? 'rgba(245, 158, 11, 0.12)' : 'rgba(16, 185, 129, 0.12)', color: totalPayablesPaise > 0 ? 'var(--warning)' : 'var(--success)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Truck size={22} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Supplier Payables</div>
+              <div style={{ fontSize: '1.5rem', fontWeight: 800, color: totalPayablesPaise > 0 ? 'var(--warning)' : 'var(--success)' }}>
+                {formatMoney(totalPayablesPaise)}
+              </div>
+            </div>
+          </div>
+          <div style={{ marginTop: '12px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            {suppliers.filter((s) => s.outstandingPayablePaise > 0).length} suppliers with pending due
           </div>
         </div>
 

@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { User, Shop } from '../types';
 import { api } from '../api/client';
+import { isShopOwner, hasShopPermission } from '../utils/permissions';
 
 interface AuthContextType {
   user: User | null;
@@ -9,6 +10,8 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  isOwner: boolean;
+  hasPermission: (required: string | string[]) => boolean;
   login: (mobileNumber: string, password: string) => Promise<void>;
   register: (name: string, mobileNumber: string, password: string) => Promise<void>;
   resetPassword: (mobileNumber: string, newPassword: string) => Promise<void>;
@@ -19,12 +22,21 @@ interface AuthContextType {
   logout: () => void;
 }
 
+const SESSION_KEYS = ['shopzo_token', 'shopzo_shop_id', 'shopzo_user', 'shopzo_shops', 'shopzo_active_tab'] as const;
+
+function clearTabSessionStorage() {
+  SESSION_KEYS.forEach((key) => {
+    sessionStorage.removeItem(key);
+    localStorage.removeItem(key);
+  });
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
     try {
-      const saved = localStorage.getItem('shopzo_user');
+      const saved = sessionStorage.getItem('shopzo_user');
       return saved ? JSON.parse(saved) : null;
     } catch {
       return null;
@@ -33,7 +45,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const [shops, setShops] = useState<Shop[]>(() => {
     try {
-      const saved = localStorage.getItem('shopzo_shops');
+      const saved = sessionStorage.getItem('shopzo_shops');
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
@@ -42,22 +54,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const [currentShop, setCurrentShop] = useState<Shop | null>(() => {
     try {
-      const saved = localStorage.getItem('shopzo_shops');
+      const saved = sessionStorage.getItem('shopzo_shops');
       const list: Shop[] = saved ? JSON.parse(saved) : [];
-      const savedId = localStorage.getItem('shopzo_shop_id');
+      const savedId = sessionStorage.getItem('shopzo_shop_id');
       return list.find((s) => s.id === savedId) || list[0] || null;
     } catch {
       return null;
     }
   });
 
-  const [token, setToken] = useState<string | null>(localStorage.getItem('shopzo_token'));
+  const [token, setToken] = useState<string | null>(sessionStorage.getItem('shopzo_token'));
   const [isLoading, setIsLoading] = useState<boolean>(!user && !!token);
 
-  // Initialize and validate session from token in background
+  // Initialize and validate session from this tab's token in background
   useEffect(() => {
     async function initSession() {
-      const savedToken = localStorage.getItem('shopzo_token');
+      const savedToken = sessionStorage.getItem('shopzo_token');
       if (!savedToken) {
         setIsLoading(false);
         return;
@@ -66,25 +78,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       try {
         const { user } = await api.getMe();
         setUser(user);
-        localStorage.setItem('shopzo_user', JSON.stringify(user));
+        sessionStorage.setItem('shopzo_user', JSON.stringify(user));
 
         const { shops } = await api.getMyShops();
         setShops(shops);
-        localStorage.setItem('shopzo_shops', JSON.stringify(shops));
+        sessionStorage.setItem('shopzo_shops', JSON.stringify(shops));
 
-        const savedShopId = localStorage.getItem('shopzo_shop_id');
+        const savedShopId = sessionStorage.getItem('shopzo_shop_id');
         const matched = shops.find((s) => s.id === savedShopId) || shops[0] || null;
         if (matched) {
           setCurrentShop(matched);
-          localStorage.setItem('shopzo_shop_id', matched.id);
+          sessionStorage.setItem('shopzo_shop_id', matched.id);
+        } else {
+          setCurrentShop(null);
+          sessionStorage.removeItem('shopzo_shop_id');
         }
       } catch (err) {
-        console.warn('Session expired or invalid, clearing local session.');
-        localStorage.removeItem('shopzo_token');
-        localStorage.removeItem('shopzo_shop_id');
-        localStorage.removeItem('shopzo_user');
-        localStorage.removeItem('shopzo_shops');
-        localStorage.removeItem('shopzo_active_tab');
+        console.warn('Session expired or invalid, clearing tab session.');
+        clearTabSessionStorage();
         setToken(null);
         setUser(null);
         setCurrentShop(null);
@@ -101,9 +112,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setIsLoading(true);
     try {
       const res = await api.login(mobileNumber, password);
-      localStorage.setItem('shopzo_token', res.token);
-      localStorage.setItem('shopzo_user', JSON.stringify(res.user));
-      localStorage.setItem('shopzo_shops', JSON.stringify(res.shops));
+      sessionStorage.setItem('shopzo_token', res.token);
+      sessionStorage.setItem('shopzo_user', JSON.stringify(res.user));
+      sessionStorage.setItem('shopzo_shops', JSON.stringify(res.shops));
       setToken(res.token);
       setUser(res.user);
       setShops(res.shops);
@@ -111,7 +122,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const targetShop = res.shops[0] || null;
       if (targetShop) {
         setCurrentShop(targetShop);
-        localStorage.setItem('shopzo_shop_id', targetShop.id);
+        sessionStorage.setItem('shopzo_shop_id', targetShop.id);
+      } else {
+        setCurrentShop(null);
+        sessionStorage.removeItem('shopzo_shop_id');
       }
     } finally {
       setIsLoading(false);
@@ -122,8 +136,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setIsLoading(true);
     try {
       const res = await api.register(name, mobileNumber, password);
-      localStorage.setItem('shopzo_token', res.token);
-      localStorage.setItem('shopzo_user', JSON.stringify(res.user));
+      sessionStorage.setItem('shopzo_token', res.token);
+      sessionStorage.setItem('shopzo_user', JSON.stringify(res.user));
+      sessionStorage.setItem('shopzo_shops', JSON.stringify([]));
+      sessionStorage.removeItem('shopzo_shop_id');
       setToken(res.token);
       setUser(res.user);
       setShops([]);
@@ -144,9 +160,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const newShop = res.shop;
       const updatedShops = [...shops, newShop];
       setShops(updatedShops);
-      localStorage.setItem('shopzo_shops', JSON.stringify(updatedShops));
+      sessionStorage.setItem('shopzo_shops', JSON.stringify(updatedShops));
       setCurrentShop(newShop);
-      localStorage.setItem('shopzo_shop_id', newShop.id);
+      sessionStorage.setItem('shopzo_shop_id', newShop.id);
       return newShop;
     } finally {
       setIsLoading(false);
@@ -155,7 +171,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const selectShop = (shop: Shop) => {
     setCurrentShop(shop);
-    localStorage.setItem('shopzo_shop_id', shop.id);
+    sessionStorage.setItem('shopzo_shop_id', shop.id);
   };
 
   const refreshShops = async () => {
@@ -163,20 +179,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     try {
       const { shops } = await api.getMyShops();
       setShops(shops);
-      localStorage.setItem('shopzo_shops', JSON.stringify(shops));
+      sessionStorage.setItem('shopzo_shops', JSON.stringify(shops));
       if (currentShop) {
-        const updated = shops.find((s) => s.id === currentShop.id);
-        if (updated) setCurrentShop(updated);
+        const updated = shops.find((s) => s.id === currentShop.id) || shops[0] || null;
+        setCurrentShop(updated);
+        if (updated) {
+          sessionStorage.setItem('shopzo_shop_id', updated.id);
+        } else {
+          sessionStorage.removeItem('shopzo_shop_id');
+        }
       }
     } catch (_) {}
   };
 
   const logout = () => {
-    localStorage.removeItem('shopzo_token');
-    localStorage.removeItem('shopzo_shop_id');
-    localStorage.removeItem('shopzo_user');
-    localStorage.removeItem('shopzo_shops');
-    localStorage.removeItem('shopzo_active_tab');
+    clearTabSessionStorage();
     window.location.hash = '';
     setToken(null);
     setUser(null);
@@ -188,9 +205,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const target = shops.find((s) => s.id === shopId);
     if (target) {
       setCurrentShop(target);
-      localStorage.setItem('shopzo_shop_id', target.id);
+      sessionStorage.setItem('shopzo_shop_id', target.id);
     }
   };
+
+  const hasPermission = useCallback(
+    (required: string | string[]) => hasShopPermission(currentShop, required),
+    [currentShop]
+  );
 
   return (
     <AuthContext.Provider
@@ -201,6 +223,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         token,
         isAuthenticated: !!user && !!token,
         isLoading,
+        isOwner: isShopOwner(currentShop),
+        hasPermission,
         login,
         register,
         resetPassword,

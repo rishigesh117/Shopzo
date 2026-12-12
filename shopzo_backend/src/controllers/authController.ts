@@ -17,6 +17,9 @@ function mapShopRow(row: any): any {
     createdAt: row.created_at ?? row.createdAt ?? null,
     updatedAt: row.updated_at ?? row.updatedAt ?? null,
     role: row.role ?? null,
+    permissions: typeof row.permissions === 'string'
+      ? JSON.parse(row.permissions)
+      : (row.permissions ?? (row.role === 'OWNER' ? ['ALL'] : undefined)),
   };
 }
 
@@ -221,12 +224,12 @@ export async function login(req: AuthenticatedRequest, res: Response) {
 
     // Fetch shops for this user with owner name
     const shopsRes = await pool.query(
-      `SELECT s.*, u.name as owner_name, u.mobile_number as owner_mobile, 'OWNER' as role
+      `SELECT s.*, u.name as owner_name, u.mobile_number as owner_mobile, 'OWNER' as role, '["ALL"]'::jsonb as permissions
        FROM shops s
        JOIN users u ON s.owner_id = u.id
        WHERE s.owner_id = $1
        UNION
-       SELECT s.*, u.name as owner_name, u.mobile_number as owner_mobile, sp.role
+       SELECT s.*, u.name as owner_name, u.mobile_number as owner_mobile, sp.role, sp.permissions
        FROM shops s
        JOIN users u ON s.owner_id = u.id
        JOIN staff_permissions sp ON s.id = sp.shop_id

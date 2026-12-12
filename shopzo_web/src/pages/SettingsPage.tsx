@@ -20,11 +20,13 @@ import { useApp } from '../context/AppContext';
 import { api } from '../api/client';
 import { CreateShopModal } from '../components/CreateShopModal';
 import { formatDate } from '../utils/format';
+import { PERMISSION_LABEL_MAP, canAccessTab } from '../utils/permissions';
 
 export const SettingsPage: React.FC = () => {
-  const { user, currentShop, shops, switchShop, logout } = useAuth();
+  const { user, currentShop, shops, switchShop, logout, isOwner } = useAuth();
   const { syncData, isSyncing, lastSyncedAt, products, customers, bills, showToast } = useApp();
   const [isCreateShopOpen, setIsCreateShopOpen] = useState(false);
+  const staffPermissions = currentShop?.permissions || [];
 
   const handleManualSync = async () => {
     try {
@@ -122,19 +124,23 @@ export const SettingsPage: React.FC = () => {
       {/* Top Header */}
       <div style={{ marginBottom: '24px' }}>
         <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
-          System & Store Settings
+          {isOwner ? 'System & Store Settings' : 'Staff Account & Store Info'}
         </h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '4px' }}>
-          Manage your owner account, multi-store instances, and cloud database synchronization
+          {isOwner
+            ? 'Manage your owner account, multi-store instances, and cloud database synchronization'
+            : 'View your assigned store, granted permissions, and cloud sync status'}
         </p>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '24px' }}>
-        {/* Owner Profile Card (Prominently displaying Owner Name as requested) */}
+        {/* Account Profile Card */}
         <div className="card" style={{ padding: '24px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '18px' }}>
             <User size={20} style={{ color: 'var(--primary)' }} />
-            <h2 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Owner Account Information</h2>
+            <h2 style={{ fontSize: '1.15rem', fontWeight: 700 }}>
+              {isOwner ? 'Owner Account Information' : 'Staff Account Information'}
+            </h2>
           </div>
 
           <div 
@@ -164,17 +170,17 @@ export const SettingsPage: React.FC = () => {
                 boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)'
               }}
             >
-              {user?.name ? user.name.charAt(0).toUpperCase() : 'O'}
+              {user?.name ? user.name.charAt(0).toUpperCase() : (isOwner ? 'O' : 'S')}
             </div>
             <div>
               <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                {user?.name || 'Shop Owner'}
+                {user?.name || (isOwner ? 'Shop Owner' : 'Staff Member')}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                 <Phone size={13} /> {user?.mobileNumber || 'Not available'}
               </div>
               <span className="badge badge-primary" style={{ marginTop: '6px', display: 'inline-flex', fontSize: '0.72rem' }}>
-                <Shield size={11} style={{ marginRight: '4px' }} /> Verified Business Account
+                <Shield size={11} style={{ marginRight: '4px' }} /> {isOwner ? 'Verified Business Account' : `Staff @ ${currentShop?.name || 'Assigned Store'}`}
               </span>
             </div>
           </div>
@@ -190,9 +196,32 @@ export const SettingsPage: React.FC = () => {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Account Type</span>
-              <span style={{ fontWeight: 700, color: 'var(--primary)' }}>Multi-Store Merchant</span>
+              <span style={{ fontWeight: 700, color: 'var(--primary)' }}>
+                {isOwner ? 'Multi-Store Merchant' : 'Staff Member'}
+              </span>
             </div>
           </div>
+
+          {!isOwner && (
+            <div style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid var(--surface-border)' }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '8px' }}>
+                Your Assigned Permissions
+              </div>
+              {staffPermissions.length > 0 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {staffPermissions.map((perm) => (
+                    <span key={perm} className="badge badge-neutral" style={{ fontSize: '0.72rem', padding: '3px 8px' }}>
+                      {PERMISSION_LABEL_MAP[perm] || perm}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                  No permissions assigned yet. Contact your store owner.
+                </div>
+              )}
+            </div>
+          )}
 
           <div style={{ marginTop: '20px' }}>
             <button 
@@ -210,11 +239,15 @@ export const SettingsPage: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Store size={20} style={{ color: 'var(--primary)' }} />
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Store Profile</h2>
+              <h2 style={{ fontSize: '1.15rem', fontWeight: 700 }}>
+                {isOwner ? 'Store Profile' : 'Assigned Store'}
+              </h2>
             </div>
-            <button onClick={() => setIsCreateShopOpen(true)} className="btn btn-primary btn-sm">
-              <PlusCircle size={14} /> New Store
-            </button>
+            {isOwner && (
+              <button onClick={() => setIsCreateShopOpen(true)} className="btn btn-primary btn-sm">
+                <PlusCircle size={14} /> New Store
+              </button>
+            )}
           </div>
 
           <div style={{ padding: '16px', borderRadius: '12px', background: 'var(--surface-color)', border: '1px solid var(--surface-border)', marginBottom: '18px' }}>
@@ -222,6 +255,11 @@ export const SettingsPage: React.FC = () => {
             {currentShop?.address && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
                 <MapPin size={13} /> {currentShop.address}
+              </div>
+            )}
+            {!isOwner && currentShop?.ownerName && (
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '6px' }}>
+                Store Owner: <strong>{currentShop.ownerName}</strong>{currentShop.ownerMobile ? ` (${currentShop.ownerMobile})` : ''}
               </div>
             )}
             <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -232,10 +270,10 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* All Owned Shops List */}
+          {/* All Owned / Assigned Shops List */}
           <div>
             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '10px' }}>
-              Your Stores ({shops.length})
+              {isOwner ? `Your Stores (${shops.length})` : `Assigned Stores (${shops.length})`}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {shops.map(s => {
@@ -287,7 +325,7 @@ export const SettingsPage: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.88rem', marginBottom: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', background: 'var(--surface-color)', borderRadius: '8px' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Cloud Backend</span>
-              <span style={{ fontWeight: 600, color: 'var(--primary)', fontFamily: 'monospace' }}>https://shopzo-nine.vercel.app</span>
+              <span style={{ fontWeight: 600, color: 'var(--primary)', fontFamily: 'monospace' }}>{api.getBaseUrl()}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', background: 'var(--surface-color)', borderRadius: '8px' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Connection Status</span>
@@ -320,49 +358,51 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Database Backup & Restore (Exact match with Android App) */}
-        <div className="card" style={{ padding: '24px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '18px' }}>
-            <Database size={20} style={{ color: '#0d9488' }} />
-            <h2 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Database Backup & Restore</h2>
-          </div>
+        {/* Database Backup & Restore (Owner only) */}
+        {isOwner && (
+          <div className="card" style={{ padding: '24px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '18px' }}>
+              <Database size={20} style={{ color: '#0d9488' }} />
+              <h2 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Database Backup & Restore</h2>
+            </div>
 
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
-            Export a safe versioned backup of products, sales, customers, and financial records or restore data from your mobile app.
-          </p>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
+              Export a safe versioned backup of products, sales, customers, and financial records or restore data from your mobile app.
+            </p>
 
-          <div style={{ display: 'flex', gap: '12px', marginTop: 'auto' }}>
-            <button
-              onClick={handleExportBackup}
-              className="btn btn-outline"
-              style={{ flex: 1, gap: '6px' }}
-            >
-              <Download size={15} /> Export
-            </button>
-            <label
-              className="btn"
-              style={{
-                flex: 1,
-                gap: '6px',
-                background: '#eab308',
-                color: '#000000',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Upload size={15} /> Restore
-              <input
-                type="file"
-                accept=".json"
-                style={{ display: 'none' }}
-                onChange={handleImportBackup}
-              />
-            </label>
+            <div style={{ display: 'flex', gap: '12px', marginTop: 'auto' }}>
+              <button
+                onClick={handleExportBackup}
+                className="btn btn-outline"
+                style={{ flex: 1, gap: '6px' }}
+              >
+                <Download size={15} /> Export
+              </button>
+              <label
+                className="btn"
+                style={{
+                  flex: 1,
+                  gap: '6px',
+                  background: '#eab308',
+                  color: '#000000',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Upload size={15} /> Restore
+                <input
+                  type="file"
+                  accept=".json"
+                  style={{ display: 'none' }}
+                  onChange={handleImportBackup}
+                />
+              </label>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Device Compatibility & Web App Details */}
         <div className="card" style={{ padding: '24px' }}>
@@ -395,7 +435,10 @@ export const SettingsPage: React.FC = () => {
                 Live Catalog Synced
               </div>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                Currently holding {products.length} products, {customers.length} registered customers, and {bills.length} invoices.
+                Connected to <strong>{currentShop?.name || 'Store'}</strong>
+                {canAccessTab(currentShop, 'products') ? ` • ${products.length} products` : ''}
+                {canAccessTab(currentShop, 'customers') ? ` • ${customers.length} customers` : ''}
+                {canAccessTab(currentShop, 'bills') ? ` • ${bills.length} invoices` : ''}
               </p>
             </div>
           </div>
@@ -403,7 +446,7 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {/* Modal to register new shop */}
-      {isCreateShopOpen && <CreateShopModal onClose={() => setIsCreateShopOpen(false)} />}
+      {isCreateShopOpen && isOwner && <CreateShopModal onClose={() => setIsCreateShopOpen(false)} />}
     </div>
   );
 };

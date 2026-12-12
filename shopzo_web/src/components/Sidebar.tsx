@@ -11,9 +11,12 @@ import {
   LogOut,
   Store,
   ChevronDown,
-  Cloud
+  Cloud,
+  Truck,
+  Wallet
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { canAccessTab } from '../utils/permissions';
 
 interface SidebarProps {
   currentTab: string;
@@ -22,7 +25,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onOpenCreateShop }) => {
-  const { user, currentShop, shops, selectShop, logout } = useAuth();
+  const { user, currentShop, shops, selectShop, logout, isOwner } = useAuth();
   const [shopMenuOpen, setShopMenuOpen] = React.useState(false);
 
   const navItems = [
@@ -31,10 +34,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onOpe
     { id: 'products', label: 'Inventory', icon: Package },
     { id: 'customers', label: 'Customers', icon: Users },
     { id: 'bills', label: 'Past Bills', icon: FileText },
+    { id: 'purchases', label: 'Purchases', icon: Truck },
+    { id: 'expenses', label: 'Expenses & Day Book', icon: Wallet },
     { id: 'staff', label: 'Staff Management', icon: UserCheck },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
-    { id: 'settings', label: 'Shop Settings', icon: Settings },
-  ];
+    { id: 'settings', label: isOwner ? 'Shop Settings' : 'Account & Store', icon: Settings },
+  ].filter((item) => canAccessTab(currentShop, item.id));
 
   return (
     <aside className="sidebar">
@@ -139,23 +144,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onOpe
                   <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{s.shopCode}</span>
                 </button>
               ))}
-              <button
-                onClick={() => {
-                  setShopMenuOpen(false);
-                  onOpenCreateShop();
-                }}
-                style={{
-                  width: '100%',
-                  padding: '10px 14px',
-                  color: '#38bdf8',
-                  fontSize: '0.82rem',
-                  fontWeight: 600,
-                  textAlign: 'left',
-                  background: 'rgba(56, 189, 248, 0.08)'
-                }}
-              >
-                + Create New Shop
-              </button>
+              {isOwner && (
+                <button
+                  onClick={() => {
+                    setShopMenuOpen(false);
+                    onOpenCreateShop();
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    color: '#38bdf8',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    textAlign: 'left',
+                    background: 'rgba(56, 189, 248, 0.08)'
+                  }}
+                >
+                  + Create New Shop
+                </button>
+              )}
             </div>
           )}
         </div>

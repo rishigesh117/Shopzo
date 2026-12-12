@@ -46,6 +46,7 @@ interface ProductModalProps {
 export const ProductModal: React.FC<ProductModalProps> = ({ product, categories, onSave, onClose }) => {
   const [name, setName] = useState(product?.name || '');
   const [brand, setBrand] = useState(product?.brand || '');
+  const [barcode, setBarcode] = useState(product?.barcode || '');
   const [sellingPrice, setSellingPrice] = useState(product ? (product.sellingPricePaise / 100).toString() : '');
   const [buyingPrice, setBuyingPrice] = useState(product ? (product.buyingPricePaise / 100).toString() : '');
   const [quantity, setQuantity] = useState(product ? product.quantity.toString() : '10');
@@ -247,6 +248,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, categories,
       await onSave({
         name: name.trim(),
         brand: brand.trim() || null,
+        barcode: barcode.trim() || null,
         categoryId: categoryId || 'cat-grocery',
         sellingPricePaise: parseMoneyToPaise(sp),
         buyingPricePaise: parseMoneyToPaise(bp),
@@ -305,7 +307,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, categories,
             />
           </div>
 
-          {/* Brand & Category */}
+          {/* Brand, Barcode & Category */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
             <div className="form-group">
               <label className="form-label">Brand (Optional)</label>
@@ -317,6 +319,20 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, categories,
                 onChange={(e) => setBrand(e.target.value)}
               />
             </div>
+
+            <div className="form-group">
+              <label className="form-label">Barcode / SKU (Optional)</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Scan or enter barcode / SKU"
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '16px' }}>
 
             <div className="form-group">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>

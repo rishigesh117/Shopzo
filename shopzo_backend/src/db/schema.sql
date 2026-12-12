@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS products (
     category_id VARCHAR(64) NOT NULL,
     name VARCHAR(100) NOT NULL,
     brand VARCHAR(100),
+    barcode VARCHAR(100),
     buying_price_paise BIGINT NOT NULL DEFAULT 0,
     selling_price_paise BIGINT NOT NULL DEFAULT 0,
     quantity NUMERIC(12, 3) NOT NULL DEFAULT 0,
@@ -88,9 +89,15 @@ CREATE TABLE IF NOT EXISTS bills (
     customer_name_snapshot VARCHAR(100) NOT NULL DEFAULT 'Walk-in Customer',
     customer_mobile_snapshot VARCHAR(20) NOT NULL DEFAULT '',
     subtotal_paise BIGINT NOT NULL DEFAULT 0,
+    discount_paise BIGINT NOT NULL DEFAULT 0,
+    round_off_paise BIGINT NOT NULL DEFAULT 0,
     grand_total_paise BIGINT NOT NULL DEFAULT 0,
     paid_amount_paise BIGINT NOT NULL DEFAULT 0,
+    received_amount_paise BIGINT NOT NULL DEFAULT 0,
+    change_returned_paise BIGINT NOT NULL DEFAULT 0,
     pending_amount_paise BIGINT NOT NULL DEFAULT 0,
+    payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+    split_payments JSONB,
     payment_status VARCHAR(20) NOT NULL DEFAULT 'PAID', -- PAID, PARTIALLY_PAID, PENDING
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL,
@@ -131,6 +138,60 @@ CREATE TABLE IF NOT EXISTS returns (
     stock_restored BOOLEAN NOT NULL DEFAULT TRUE,
     reason VARCHAR(255),
     created_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+    id VARCHAR(64) PRIMARY KEY,
+    shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL,
+    mobile_number VARCHAR(20) NOT NULL DEFAULT '',
+    address VARCHAR(255),
+    total_purchase_paise BIGINT NOT NULL DEFAULT 0,
+    outstanding_payable_paise BIGINT NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE IF NOT EXISTS purchase_bills (
+    id VARCHAR(64) PRIMARY KEY,
+    shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    purchase_number VARCHAR(50) NOT NULL,
+    supplier_id VARCHAR(64) NOT NULL,
+    supplier_name_snapshot VARCHAR(100) NOT NULL DEFAULT '',
+    items JSONB NOT NULL DEFAULT '[]'::jsonb,
+    total_amount_paise BIGINT NOT NULL DEFAULT 0,
+    paid_amount_paise BIGINT NOT NULL DEFAULT 0,
+    pending_amount_paise BIGINT NOT NULL DEFAULT 0,
+    payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+    payment_status VARCHAR(20) NOT NULL DEFAULT 'PAID',
+    notes VARCHAR(255),
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS supplier_payments (
+    id VARCHAR(64) PRIMARY KEY,
+    shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    supplier_id VARCHAR(64) NOT NULL,
+    purchase_bill_id VARCHAR(64),
+    amount_paise BIGINT NOT NULL,
+    payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+    notes VARCHAR(255),
+    created_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+    id VARCHAR(64) PRIMARY KEY,
+    shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    category VARCHAR(50) NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    amount_paise BIGINT NOT NULL,
+    payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+    notes VARCHAR(255),
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 -- Indexes for performance and multi-tenant scoping

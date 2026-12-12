@@ -3,12 +3,15 @@ import {
   Plus,
   Search,
   Edit2,
-  Trash2
+  Trash2,
+  History
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { Product } from '../types';
 import { formatMoney, getStockStatus } from '../utils/format';
 import { DEFAULT_CATEGORIES, PRODUCT_UNITS } from '../components/ProductModal';
+import { StockHistoryModal } from '../components/StockHistoryModal';
 
 interface ProductsPageProps {
   onOpenAddProduct: () => void;
@@ -17,14 +20,21 @@ interface ProductsPageProps {
 
 export const ProductsPage: React.FC<ProductsPageProps> = ({ onOpenAddProduct, onEditProduct }) => {
   const { products, categories, deleteProduct, updateStock } = useApp();
+  const { hasPermission } = useAuth();
+  const canAddProduct = hasPermission('INVENTORY_ADD');
+  const canEditProduct = hasPermission('INVENTORY_EDIT');
+  const canRestockProduct = hasPermission(['INVENTORY_EDIT', 'INVENTORY_UPDATE_STOCK']);
+  const canDeleteProduct = hasPermission('INVENTORY_DELETE');
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
 
-  // Restock modal state
+  // Restock & History modal state
   const [restockProduct, setRestockProduct] = useState<Product | null>(null);
   const [restockQty, setRestockQty] = useState('10');
   const [isRestocking, setIsRestocking] = useState(false);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
 
   const allFilterCategories = useMemo(() => {
     const map = new Map<string, { id: string; name: string }>();
@@ -52,7 +62,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ onOpenAddProduct, on
     return products.filter((p) => {
       const matchSearch =
         p.name.toLowerCase().includes(search.toLowerCase()) ||
-        (p.brand && p.brand.toLowerCase().includes(search.toLowerCase()));
+        (p.brand && p.brand.toLowerCase().includes(search.toLowerCase())) ||
+        (p.barcode && p.barcode.toLowerCase().includes(search.toLowerCase()));
       const matchCategory = selectedCategory === 'ALL' || p.categoryId === selectedCategory;
       return matchSearch && matchCategory && !p.deleted;
     });
@@ -87,9 +98,19 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ onOpenAddProduct, on
           <h1>Inventory & Products</h1>
           <p>Track stock levels, buying/selling prices, and catalog items.</p>
         </div>
-        <button onClick={onOpenAddProduct} className="btn btn-primary">
-          <Plus size={18} /> Add New Product
-        </button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            onClick={() => { setHistoryProduct(null); setHistoryModalOpen(true); }}
+            className="btn btn-outline"
+          >
+            <History size={17} /> Stock History
+          </button>
+          {canAddProduct && (
+            <button onClick={onOpenAddProduct} className="btn btn-primary">
+              <Plus size={18} /> Add New Product
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filter Bar */}
@@ -100,7 +121,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ onOpenAddProduct, on
             type="text"
             className="form-input"
             style={{ paddingLeft: '38px' }}
-            placeholder="Search by product name or brand..."
+            placeholder="Search by product name, brand, or barcode..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -153,7 +174,11 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ onOpenAddProduct, on
                         </span>
                       )}
                     </div>
-                    {p.brand && <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{p.brand}</div>}
+                    {(p.brand || p.barcode) && (
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        {[p.brand, p.barcode ? `SKU: ${p.barcode}` : null].filter(Boolean).join(' • ')}
+                      </div>
+                    )}
                     {p.priceTiers && p.priceTiers.length > 0 && (
                       <div style={{ fontSize: '0.72rem', color: 'var(--primary)', marginTop: '2px', fontWeight: 600 }}>
                         {p.priceTiers.map(t => `${t.quantity} ${t.unit}: ${formatMoney(t.pricePaise)}`).join(' • ')}
@@ -195,28 +220,41 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ onOpenAddProduct, on
                   <td>
                     <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                       <button
-                        onClick={() => { setRestockProduct(p); setRestockQty('10'); }}
-                        className="btn btn-outline btn-sm"
-                        title="Restock Inventory"
-                        style={{ padding: '6px 8px' }}
-                      >
-                        <Plus size={14} /> Restock
-                      </button>
-                      <button
-                        onClick={() => onEditProduct(p)}
+                        onClick={() => { setHistoryProduct(p); setHistoryModalOpen(true); }}
                         className="btn btn-outline btn-sm btn-icon"
-                        title="Edit Product"
+                        title="View Stock History"
                       >
-                        <Edit2 size={14} />
+                        <History size={14} />
                       </button>
-                      <button
-                        onClick={() => handleDelete(p.id, p.name)}
-                        className="btn btn-outline btn-sm btn-icon"
-                        style={{ color: 'var(--danger)' }}
-                        title="Delete Product"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      {canRestockProduct && (
+                        <button
+                          onClick={() => { setRestockProduct(p); setRestockQty('10'); }}
+                          className="btn btn-outline btn-sm"
+                          title="Restock Inventory"
+                          style={{ padding: '6px 8px' }}
+                        >
+                          <Plus size={14} /> Restock
+                        </button>
+                      )}
+                      {canEditProduct && (
+                        <button
+                          onClick={() => onEditProduct(p)}
+                          className="btn btn-outline btn-sm btn-icon"
+                          title="Edit Product"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                      )}
+                      {canDeleteProduct && (
+                        <button
+                          onClick={() => handleDelete(p.id, p.name)}
+                          className="btn btn-outline btn-sm btn-icon"
+                          style={{ color: 'var(--danger)' }}
+                          title="Delete Product"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -232,6 +270,14 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ onOpenAddProduct, on
           </tbody>
         </table>
       </div>
+
+      {/* Stock Movement History Modal */}
+      {historyModalOpen && (
+        <StockHistoryModal
+          product={historyProduct}
+          onClose={() => { setHistoryModalOpen(false); setHistoryProduct(null); }}
+        />
+      )}
 
       {/* Quick Restock Dialog */}
       {restockProduct && (

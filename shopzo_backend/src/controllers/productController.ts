@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
-import { pool, memoryDb, useMemoryDb } from '../db';
+import { pool, memoryDb, useMemoryDb, setUseMemoryDb } from '../db';
 
 export async function getProducts(req: AuthenticatedRequest, res: Response) {
   const shopId = req.shopId!;
@@ -33,6 +33,7 @@ export async function getProducts(req: AuthenticatedRequest, res: Response) {
       categoryId: r.category_id ?? r.categoryId,
       name: r.name,
       brand: r.brand ?? null,
+      barcode: r.barcode ?? null,
       buyingPricePaise: r.buying_price_paise ?? r.buyingPricePaise ?? 0,
       sellingPricePaise: r.selling_price_paise ?? r.sellingPricePaise ?? 0,
       quantity: r.quantity ?? 0,
@@ -56,7 +57,7 @@ export async function getProducts(req: AuthenticatedRequest, res: Response) {
 export async function createProduct(req: AuthenticatedRequest, res: Response) {
   const shopId = req.shopId!;
   const clientShopId = (req.headers['x-shop-id'] as string) || shopId;
-  const { name, categoryId, brand, buyingPricePaise, sellingPricePaise, quantity, unit, minStockLevel, priceTiers } = req.body;
+  const { name, categoryId, brand, barcode, buyingPricePaise, sellingPricePaise, quantity, unit, minStockLevel, priceTiers } = req.body;
 
   if (!name || !categoryId) {
     return res.status(400).json({ error: 'Product name and categoryId are required' });
@@ -75,6 +76,7 @@ export async function createProduct(req: AuthenticatedRequest, res: Response) {
     categoryId,
     name: name.trim(),
     brand: brand ? brand.trim() : null,
+    barcode: barcode ? String(barcode).trim() : null,
     buyingPricePaise: buyingPricePaise != null ? buyingPricePaise : 0,
     sellingPricePaise: sellingPricePaise != null ? sellingPricePaise : 0,
     quantity: quantity != null ? quantity : 0,
@@ -107,12 +109,13 @@ export async function createProduct(req: AuthenticatedRequest, res: Response) {
     } catch (_) {}
 
     await pool.query(
-      `INSERT INTO products (id, shop_id, category_id, name, brand, buying_price_paise, selling_price_paise, quantity, unit, min_stock_level, price_tiers, created_at, updated_at, deleted)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      `INSERT INTO products (id, shop_id, category_id, name, brand, barcode, buying_price_paise, selling_price_paise, quantity, unit, min_stock_level, price_tiers, created_at, updated_at, deleted)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        ON CONFLICT (id) DO UPDATE SET
          category_id = EXCLUDED.category_id,
          name = EXCLUDED.name,
          brand = EXCLUDED.brand,
+         barcode = EXCLUDED.barcode,
          buying_price_paise = EXCLUDED.buying_price_paise,
          selling_price_paise = EXCLUDED.selling_price_paise,
          quantity = EXCLUDED.quantity,
@@ -126,6 +129,7 @@ export async function createProduct(req: AuthenticatedRequest, res: Response) {
         categoryId,
         name.trim(),
         brand ? brand.trim() : null,
+        barcode ? String(barcode).trim() : null,
         buyingPricePaise != null ? buyingPricePaise : 0,
         sellingPricePaise != null ? sellingPricePaise : 0,
         quantity != null ? quantity : 0,
@@ -150,7 +154,7 @@ export async function createProduct(req: AuthenticatedRequest, res: Response) {
 export async function updateProduct(req: AuthenticatedRequest, res: Response) {
   const shopId = req.shopId!;
   const productId = req.params.productId;
-  const { name, categoryId, brand, buyingPricePaise, sellingPricePaise, quantity, unit, minStockLevel, priceTiers } = req.body;
+  const { name, categoryId, brand, barcode, buyingPricePaise, sellingPricePaise, quantity, unit, minStockLevel, priceTiers } = req.body;
 
   const now = Date.now();
 
@@ -165,6 +169,7 @@ export async function updateProduct(req: AuthenticatedRequest, res: Response) {
       name: name !== undefined ? name.trim() : existing.name,
       categoryId: categoryId !== undefined ? categoryId : existing.categoryId,
       brand: brand !== undefined ? brand : existing.brand,
+      barcode: barcode !== undefined ? (barcode ? String(barcode).trim() : null) : existing.barcode,
       buyingPricePaise: buyingPricePaise !== undefined ? buyingPricePaise : existing.buyingPricePaise,
       sellingPricePaise: sellingPricePaise !== undefined ? sellingPricePaise : existing.sellingPricePaise,
       quantity: quantity !== undefined ? quantity : existing.quantity,
@@ -188,29 +193,39 @@ export async function updateProduct(req: AuthenticatedRequest, res: Response) {
     const existingRow = checkRes.rows[0];
     const tiersJson = priceTiers !== undefined ? JSON.stringify(priceTiers) : existingRow.price_tiers;
 
+    const cleanBarcode = barcode !== undefined ? (barcode ? String(barcode).trim() : null) : undefined;
     await pool.query(
       `UPDATE products SET
          name = COALESCE($1, name),
          category_id = COALESCE($2, category_id),
          brand = COALESCE($3, brand),
-         buying_price_paise = COALESCE($4, buying_price_paise),
-         selling_price_paise = COALESCE($5, selling_price_paise),
-         quantity = COALESCE($6, quantity),
-         unit = COALESCE($7, unit),
-         min_stock_level = COALESCE($8, min_stock_level),
-         price_tiers = $9,
-         updated_at = $10
-       WHERE id = $11 AND shop_id = $12`,
-      [name, categoryId, brand, buyingPricePaise, sellingPricePaise, quantity, unit, minStockLevel, tiersJson, now, productId, shopId]
+         barcode = COALESCE($4, barcode),
+         buying_price_paise = COALESCE($5, buying_price_paise),
+         selling_price_paise = COALESCE($6, selling_price_paise),
+         quantity = COALESCE($7, quantity),
+         unit = COALESCE($8, unit),
+         min_stock_level = COALESCE($9, min_stock_level),
+         price_tiers = $10,
+         updated_at = $11
+       WHERE id = $12 AND shop_id = $13`,
+      [name, categoryId, brand, cleanBarcode, buyingPricePaise, sellingPricePaise, quantity, unit, minStockLevel, tiersJson, now, productId, shopId]
     );
 
-    const existing = memoryDb.products.get(productId) || {};
-    memoryDb.products.set(productId, { ...existing, ...req.body, updatedAt: now });
-    memoryDb.saveToDisk();
-    return res.json({ message: 'Product updated successfully' });
-  } catch (err) {
     const existing = memoryDb.products.get(productId) || { id: productId, shopId };
-    const updated = { ...existing, ...req.body, updatedAt: now };
+    const updated = {
+      ...existing,
+      ...req.body,
+      id: productId,
+      shopId,
+      updatedAt: now,
+    };
+    memoryDb.products.set(productId, updated);
+    memoryDb.saveToDisk();
+    return res.json({ product: updated });
+  } catch (err) {
+    setUseMemoryDb(true);
+    const existing = memoryDb.products.get(productId) || { id: productId, shopId };
+    const updated = { ...existing, ...req.body, id: productId, shopId, updatedAt: now };
     memoryDb.products.set(productId, updated);
     memoryDb.saveToDisk();
     return res.json({ product: updated });

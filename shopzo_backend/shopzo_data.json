@@ -10,6 +10,17 @@
         "createdAt": 1792134576253,
         "updatedAt": 1792134576253
       }
+    ],
+    [
+      "user-demo-9876543210",
+      {
+        "id": "user-demo-9876543210",
+        "mobileNumber": "9876543210",
+        "name": "Demo Merchant",
+        "passwordHash": "$2a$10$s50TJ9JPzGqbqA96QFPc0OqfYBvIt70OLRGv9kOvdS6tV3WR4OlTO",
+        "createdAt": 1797081915793,
+        "updatedAt": 1797081915793
+      }
     ]
   ],
   "shops": [
@@ -26,6 +37,20 @@
         "createdAt": 1792134576253,
         "updatedAt": 1792134576253
       }
+    ],
+    [
+      "shop-demo-001",
+      {
+        "id": "shop-demo-001",
+        "shopCode": "SZ-DEMO1",
+        "name": "Demo Supermarket",
+        "ownerId": "user-demo-9876543210",
+        "ownerName": "Demo Merchant",
+        "ownerMobile": "9876543210",
+        "address": "123 Market Street",
+        "createdAt": 1797081915793,
+        "updatedAt": 1797081915793
+      }
     ]
   ],
   "staffPermissions": [
@@ -41,6 +66,20 @@
         ],
         "createdAt": 1792134576253,
         "updatedAt": 1792134576253
+      }
+    ],
+    [
+      "shop-demo-001:user-demo-9876543210",
+      {
+        "id": "perm-demo-001",
+        "shopId": "shop-demo-001",
+        "userId": "user-demo-9876543210",
+        "role": "OWNER",
+        "permissions": [
+          "ALL"
+        ],
+        "createdAt": 1797081915793,
+        "updatedAt": 1797081915793
       }
     ]
   ],
@@ -162,5 +201,9 @@
   "bills": [],
   "billItems": [],
   "payments": [],
-  "returns": []
+  "returns": [],
+  "suppliers": [],
+  "purchaseBills": [],
+  "supplierPayments": [],
+  "expenses": []
 }

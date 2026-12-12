@@ -2,12 +2,12 @@ import { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { hashPassword } from '../utils/auth';
-import { pool, memoryDb, useMemoryDb } from '../db';
+import { pool, memoryDb, useMemoryDb, setUseMemoryDb } from '../db';
 
 export async function getStaffList(req: AuthenticatedRequest, res: Response) {
   const shopId = req.shopId!;
 
-  if (useMemoryDb) {
+  const handleMemory = () => {
     const list: any[] = [];
     for (const perm of memoryDb.staffPermissions.values()) {
       if (perm.shopId === shopId) {
@@ -23,6 +23,10 @@ export async function getStaffList(req: AuthenticatedRequest, res: Response) {
       }
     }
     return res.json({ staff: list });
+  };
+
+  if (useMemoryDb) {
+    return handleMemory();
   }
 
   try {
@@ -45,7 +49,9 @@ export async function getStaffList(req: AuthenticatedRequest, res: Response) {
 
     return res.json({ staff: formatted });
   } catch (err) {
-    return res.status(500).json({ error: 'Database error fetching staff list' });
+    console.warn('Postgres getStaffList failed, falling back to memory store:', err);
+    setUseMemoryDb(true);
+    return handleMemory();
   }
 }
 
@@ -61,7 +67,7 @@ export async function addStaff(req: AuthenticatedRequest, res: Response) {
   const now = Date.now();
   const permList = Array.isArray(permissions) ? permissions : [];
 
-  if (useMemoryDb) {
+  const handleMemory = async () => {
     let user: any = null;
     for (const u of memoryDb.users.values()) {
       if (u.mobileNumber === cleanMobile) {
@@ -93,6 +99,7 @@ export async function addStaff(req: AuthenticatedRequest, res: Response) {
       updatedAt: now
     };
     memoryDb.staffPermissions.set(permKey, permRecord);
+    memoryDb.saveToDisk();
 
     return res.status(201).json({
       staff: {
@@ -104,6 +111,10 @@ export async function addStaff(req: AuthenticatedRequest, res: Response) {
         permissions: permList
       }
     });
+  };
+
+  if (useMemoryDb) {
+    return handleMemory();
   }
 
   try {
@@ -142,7 +153,9 @@ export async function addStaff(req: AuthenticatedRequest, res: Response) {
       }
     });
   } catch (err) {
-    return res.status(500).json({ error: 'Database error adding staff' });
+    console.warn('Postgres addStaff failed, falling back to memory store:', err);
+    setUseMemoryDb(true);
+    return handleMemory();
   }
 }
 
@@ -157,7 +170,7 @@ export async function updateStaffPermissions(req: AuthenticatedRequest, res: Res
 
   const now = Date.now();
 
-  if (useMemoryDb) {
+  const handleMemory = () => {
     let targetPerm: any = null;
     let targetKey: string = '';
     for (const [key, perm] of memoryDb.staffPermissions.entries()) {
@@ -180,8 +193,13 @@ export async function updateStaffPermissions(req: AuthenticatedRequest, res: Res
     targetPerm.permissions = permissions;
     targetPerm.updatedAt = now;
     memoryDb.staffPermissions.set(targetKey, targetPerm);
+    memoryDb.saveToDisk();
 
     return res.json({ message: 'Permissions updated successfully', permissions });
+  };
+
+  if (useMemoryDb) {
+    return handleMemory();
   }
 
   try {
@@ -202,7 +220,9 @@ export async function updateStaffPermissions(req: AuthenticatedRequest, res: Res
 
     return res.json({ message: 'Permissions updated successfully', permissions });
   } catch (err) {
-    return res.status(500).json({ error: 'Database error updating permissions' });
+    console.warn('Postgres updateStaffPermissions failed, falling back to memory store:', err);
+    setUseMemoryDb(true);
+    return handleMemory();
   }
 }
 
@@ -210,7 +230,7 @@ export async function deleteStaff(req: AuthenticatedRequest, res: Response) {
   const shopId = req.shopId!;
   const staffId = req.params.staffId;
 
-  if (useMemoryDb) {
+  const handleMemory = () => {
     let targetKey: string = '';
     let targetPerm: any = null;
     for (const [key, perm] of memoryDb.staffPermissions.entries()) {
@@ -230,7 +250,12 @@ export async function deleteStaff(req: AuthenticatedRequest, res: Response) {
     }
 
     memoryDb.staffPermissions.delete(targetKey);
+    memoryDb.saveToDisk();
     return res.json({ message: 'Staff removed successfully' });
+  };
+
+  if (useMemoryDb) {
+    return handleMemory();
   }
 
   try {
@@ -246,6 +271,8 @@ export async function deleteStaff(req: AuthenticatedRequest, res: Response) {
     await pool.query('DELETE FROM staff_permissions WHERE id = $1', [staffId]);
     return res.json({ message: 'Staff removed successfully' });
   } catch (err) {
-    return res.status(500).json({ error: 'Database error removing staff' });
+    console.warn('Postgres deleteStaff failed, falling back to memory store:', err);
+    setUseMemoryDb(true);
+    return handleMemory();
   }
 }

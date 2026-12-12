@@ -1,19 +1,51 @@
 import React from 'react';
-import { Printer, X, CheckCircle, Clock, AlertCircle } from 'lucide-react';
+import { Printer, X, CheckCircle, Clock, AlertCircle, MessageCircle, IndianRupee } from 'lucide-react';
 import { Bill } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { formatMoney, formatDate } from '../utils/format';
+import { useApp } from '../context/AppContext';
+import { formatMoney, formatDate, buildWhatsAppUrl } from '../utils/format';
 
 interface ReceiptModalProps {
   bill: Bill;
+  onCollectPayment?: (bill: Bill) => void;
   onClose: () => void;
 }
 
-export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, onClose }) => {
+export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, onCollectPayment, onClose }) => {
   const { currentShop } = useAuth();
+  const { returns } = useApp();
+  const billReturns = returns.filter((r) => r.billId === bill.id);
+  const totalReturnedPaise = billReturns.reduce((acc, r) => acc + r.refundAmountPaise, 0);
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleShareWhatsApp = () => {
+    const shopTitle = currentShop?.name || 'SHOPZO STORE';
+    const itemLines = (bill.items || [])
+      .map((i) => `• ${i.productNameSnapshot}: ${i.quantity} ${i.unit} = ${formatMoney(i.subtotalPaise)}`)
+      .join('\n');
+    const lines = [
+      `*${shopTitle}*`,
+      `Bill No: ${bill.billNumber} | ${formatDate(bill.createdAt)}`,
+      `Customer: ${bill.customerNameSnapshot || 'Walk-in'}`,
+      '----------------',
+      itemLines,
+      '----------------',
+      `Subtotal: ${formatMoney(bill.subtotalPaise)}`,
+      (bill.discountPaise || 0) > 0 ? `Discount: -${formatMoney(bill.discountPaise)}` : null,
+      (bill.roundOffPaise || 0) !== 0
+        ? `Round Off: ${(bill.roundOffPaise || 0) > 0 ? '+' : '-'}${formatMoney(Math.abs(bill.roundOffPaise || 0))}`
+        : null,
+      `*Grand Total: ${formatMoney(bill.grandTotalPaise)}*`,
+      `Paid: ${formatMoney(bill.paidAmountPaise)} (${bill.paymentMethod || 'CASH'})`,
+      bill.pendingAmountPaise > 0 ? `Balance Due (Khata): ${formatMoney(bill.pendingAmountPaise)}` : null,
+      totalReturnedPaise > 0 ? `Returned: -${formatMoney(totalReturnedPaise)}` : null,
+      'Thank you for shopping with us!',
+    ].filter(Boolean);
+
+    window.open(buildWhatsAppUrl(bill.customerMobileSnapshot, lines.join('\n')), '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -23,6 +55,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, onClose }) => 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderBottom: '1px solid var(--surface-border)' }}>
           <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Invoice & Receipt</h3>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              onClick={handleShareWhatsApp}
+              className="btn btn-sm"
+              style={{ background: '#16a34a', color: '#ffffff', fontWeight: 700 }}
+              title="Send receipt on WhatsApp"
+            >
+              <MessageCircle size={15} /> WhatsApp
+            </button>
             <button onClick={handlePrint} className="btn btn-primary btn-sm">
               <Printer size={15} /> Print Receipt
             </button>
@@ -91,10 +131,31 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, onClose }) => 
               <span>Subtotal:</span>
               <span>{formatMoney(bill.subtotalPaise)}</span>
             </div>
+            {(bill.discountPaise || 0) > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', padding: '3px 0', color: '#059669' }}>
+                <span>Discount:</span>
+                <span>-{formatMoney(bill.discountPaise)}</span>
+              </div>
+            )}
+            {(bill.roundOffPaise || 0) !== 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', padding: '3px 0', color: '#64748b' }}>
+                <span>Round Off:</span>
+                <span>
+                  {(bill.roundOffPaise || 0) > 0 ? '+' : '-'}
+                  {formatMoney(Math.abs(bill.roundOffPaise || 0))}
+                </span>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.15rem', fontWeight: 800, padding: '6px 0', borderTop: '1px dashed #cbd5e1', borderBottom: '1px dashed #cbd5e1' }}>
               <span>Grand Total:</span>
               <span style={{ color: '#2563eb' }}>{formatMoney(bill.grandTotalPaise)}</span>
             </div>
+            {bill.splitPayments && bill.splitPayments.length > 0 && (
+              <div style={{ fontSize: '0.78rem', color: '#475569', padding: '4px 0', display: 'flex', justifyContent: 'space-between' }}>
+                <span>Split Mode:</span>
+                <span>{bill.splitPayments.map((s) => `${s.method} ${formatMoney(s.amountPaise)}`).join(' + ')}</span>
+              </div>
+            )}
             {bill.receivedAmountPaise !== undefined && bill.receivedAmountPaise > bill.paidAmountPaise && (
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', padding: '4px 0', color: '#475569' }}>
                 <span>Amount Received:</span>
@@ -112,9 +173,27 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, onClose }) => 
               </div>
             )}
             {bill.pendingAmountPaise > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', padding: '4px 0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem', padding: '6px 0' }}>
                 <span style={{ color: '#dc2626', fontWeight: 600 }}>Balance Due (Khata):</span>
-                <span style={{ color: '#dc2626', fontWeight: 800 }}>{formatMoney(bill.pendingAmountPaise)}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ color: '#dc2626', fontWeight: 800 }}>{formatMoney(bill.pendingAmountPaise)}</span>
+                  {onCollectPayment && (
+                    <button
+                      type="button"
+                      onClick={() => onCollectPayment(bill)}
+                      className="btn btn-primary btn-sm"
+                      style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+                    >
+                      <IndianRupee size={12} /> Pay Due
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {totalReturnedPaise > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', padding: '4px 0', borderTop: '1px dashed #cbd5e1', marginTop: '4px' }}>
+                <span style={{ color: '#b45309', fontWeight: 600 }}>Returned / Refunded ({billReturns.length}):</span>
+                <span style={{ color: '#b45309', fontWeight: 800 }}>-{formatMoney(totalReturnedPaise)}</span>
               </div>
             )}
           </div>

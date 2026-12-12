@@ -17,12 +17,16 @@ import { BillingPage } from './pages/BillingPage';
 import { ProductsPage } from './pages/ProductsPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { BillsPage } from './pages/BillsPage';
+import { PurchasesPage } from './pages/PurchasesPage';
+import { ExpensesPage } from './pages/ExpensesPage';
 import { StaffPage } from './pages/StaffPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 import { 
   FileText, 
+  Truck,
+  Wallet,
   UserCheck, 
   BarChart3, 
   Settings, 
@@ -32,22 +36,23 @@ import {
   PlusCircle 
 } from 'lucide-react';
 import { Bill, Product, Customer } from './types';
+import { canAccessTab } from './utils/permissions';
 
-const VALID_TABS = ['dashboard', 'billing', 'products', 'customers', 'bills', 'staff', 'reports', 'settings'];
+const VALID_TABS = ['dashboard', 'billing', 'products', 'customers', 'bills', 'purchases', 'expenses', 'staff', 'reports', 'settings'];
 
 const getInitialTab = (): string => {
   if (typeof window !== 'undefined') {
     const hash = window.location.hash.replace('#', '').trim();
     if (hash && VALID_TABS.includes(hash)) return hash;
-    const saved = localStorage.getItem('shopzo_active_tab');
+    const saved = sessionStorage.getItem('shopzo_active_tab');
     if (saved && VALID_TABS.includes(saved)) return saved;
   }
   return 'dashboard';
 };
 
 const MainLayout: React.FC = () => {
-  const { isAuthenticated, currentShop, shops, logout, user, isLoading } = useAuth();
-  const { categories, createProduct, updateProduct, createCustomer, recordCustomerPayment } = useApp();
+  const { isAuthenticated, currentShop, shops, logout, user, isLoading, isOwner, hasPermission } = useAuth();
+  const { categories, bills, createProduct, updateProduct, createCustomer, recordCustomerPayment, recordBillPayment } = useApp();
 
   const [currentTab, setCurrentTab] = useState<string>(getInitialTab);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState<boolean>(false);
@@ -56,30 +61,44 @@ const MainLayout: React.FC = () => {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [isAddCustomerOpen, setIsAddCustomerOpen] = useState<boolean>(false);
   const [payingCustomer, setPayingCustomer] = useState<Customer | null>(null);
+  const [payingBill, setPayingBill] = useState<Bill | null>(null);
   const [viewingBill, setViewingBill] = useState<Bill | null>(null);
 
-  // Sync tab with URL hash and localStorage
+  // Sync tab with URL hash and sessionStorage (guarded by permissions)
   const handleSelectTab = (tab: string) => {
-    setCurrentTab(tab);
-    localStorage.setItem('shopzo_active_tab', tab);
-    if (window.location.hash !== `#${tab}`) {
-      window.location.hash = tab;
+    const targetTab = canAccessTab(currentShop, tab) ? tab : 'dashboard';
+    setCurrentTab(targetTab);
+    sessionStorage.setItem('shopzo_active_tab', targetTab);
+    if (window.location.hash !== `#${targetTab}`) {
+      window.location.hash = targetTab;
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Redirect away from any unauthorized tab (e.g. stale hash or permission change)
+  React.useEffect(() => {
+    if (currentShop && !canAccessTab(currentShop, currentTab)) {
+      setCurrentTab('dashboard');
+      sessionStorage.setItem('shopzo_active_tab', 'dashboard');
+      if (window.location.hash !== '#dashboard') {
+        window.location.hash = 'dashboard';
+      }
+    }
+  }, [currentShop, currentTab]);
 
   // Listen to browser navigation (back/forward or direct hash entry)
   React.useEffect(() => {
     const onHashChange = () => {
       const hash = window.location.hash.replace('#', '').trim();
       if (hash && VALID_TABS.includes(hash)) {
-        setCurrentTab(hash);
-        localStorage.setItem('shopzo_active_tab', hash);
+        const targetTab = canAccessTab(currentShop, hash) ? hash : 'dashboard';
+        setCurrentTab(targetTab);
+        sessionStorage.setItem('shopzo_active_tab', targetTab);
       }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [currentShop]);
 
   // Show clean loading state while validating saved session
   if (isLoading && !user) {
@@ -106,7 +125,7 @@ const MainLayout: React.FC = () => {
           </div>
           <h2 style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '8px' }}>Welcome to Shopzo</h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '24px' }}>
-            Hello, <strong>{user?.name || 'Store Owner'}</strong>! To start billing and managing products, please create your first shop profile.
+            Hello, <strong>{user?.name || 'Store Owner'}</strong>! To start billing and managing products, create your first shop profile—or sign out if you are a staff member switching accounts.
           </p>
           <button 
             onClick={() => setIsCreateShopOpen(true)}
@@ -114,6 +133,13 @@ const MainLayout: React.FC = () => {
             style={{ width: '100%', justifyContent: 'center' }}
           >
             <PlusCircle size={20} /> Register New Shop
+          </button>
+          <button
+            onClick={logout}
+            className="btn btn-outline"
+            style={{ width: '100%', justifyContent: 'center', marginTop: '12px', color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.3)' }}
+          >
+            <LogOut size={16} /> Sign Out / Switch Account
           </button>
           {isCreateShopOpen && <CreateShopModal onClose={() => setIsCreateShopOpen(false)} />}
         </div>
@@ -128,9 +154,11 @@ const MainLayout: React.FC = () => {
       case 'products': return 'Product Catalog & Inventory';
       case 'customers': return 'Khata & Customer Accounts';
       case 'bills': return 'Past Invoices & Receipts';
+      case 'purchases': return 'Suppliers & Purchase Bills';
+      case 'expenses': return 'Expenses & Cash Day Book';
       case 'staff': return 'Staff & Access Management';
       case 'reports': return 'Financial Analytics & Reports';
-      case 'settings': return 'Store & Account Settings';
+      case 'settings': return isOwner ? 'Store & Account Settings' : 'Account & Store Info';
       default: return 'Shopzo';
     }
   };
@@ -161,14 +189,14 @@ const MainLayout: React.FC = () => {
             />
           )}
 
-          {currentTab === 'billing' && (
+          {currentTab === 'billing' && canAccessTab(currentShop, 'billing') && (
             <BillingPage 
               onOpenAddCustomer={() => setIsAddCustomerOpen(true)}
               onBillGenerated={(bill) => setViewingBill(bill)}
             />
           )}
 
-          {currentTab === 'products' && (
+          {currentTab === 'products' && canAccessTab(currentShop, 'products') && (
             <ProductsPage 
               onOpenAddProduct={() => {
                 setEditingProduct(null);
@@ -181,16 +209,18 @@ const MainLayout: React.FC = () => {
             />
           )}
 
-          {currentTab === 'customers' && (
+          {currentTab === 'customers' && canAccessTab(currentShop, 'customers') && (
             <CustomersPage 
               onOpenAddCustomer={() => setIsAddCustomerOpen(true)}
               onRecordPayment={(customer) => setPayingCustomer(customer)}
             />
           )}
 
-          {currentTab === 'bills' && <BillsPage />}
-          {currentTab === 'staff' && <StaffPage />}
-          {currentTab === 'reports' && <ReportsPage />}
+          {currentTab === 'bills' && canAccessTab(currentShop, 'bills') && <BillsPage />}
+          {currentTab === 'purchases' && canAccessTab(currentShop, 'purchases') && <PurchasesPage />}
+          {currentTab === 'expenses' && canAccessTab(currentShop, 'expenses') && <ExpensesPage />}
+          {currentTab === 'staff' && canAccessTab(currentShop, 'staff') && <StaffPage />}
+          {currentTab === 'reports' && canAccessTab(currentShop, 'reports') && <ReportsPage />}
           {currentTab === 'settings' && <SettingsPage />}
         </main>
       </div>
@@ -225,36 +255,62 @@ const MainLayout: React.FC = () => {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', marginBottom: '20px' }}>
-              <button 
-                onClick={() => { handleSelectTab('bills'); setIsMobileMoreOpen(false); }}
-                className="btn btn-outline"
-                style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
-              >
-                <FileText size={18} style={{ color: 'var(--primary)' }} /> Past Invoices
-              </button>
+              {canAccessTab(currentShop, 'bills') && (
+                <button 
+                  onClick={() => { handleSelectTab('bills'); setIsMobileMoreOpen(false); }}
+                  className="btn btn-outline"
+                  style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
+                >
+                  <FileText size={18} style={{ color: 'var(--primary)' }} /> Past Invoices
+                </button>
+              )}
 
-              <button 
-                onClick={() => { handleSelectTab('staff'); setIsMobileMoreOpen(false); }}
-                className="btn btn-outline"
-                style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
-              >
-                <UserCheck size={18} style={{ color: '#06b6d4' }} /> Staff Team
-              </button>
+              {canAccessTab(currentShop, 'staff') && (
+                <button 
+                  onClick={() => { handleSelectTab('staff'); setIsMobileMoreOpen(false); }}
+                  className="btn btn-outline"
+                  style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
+                >
+                  <UserCheck size={18} style={{ color: '#06b6d4' }} /> Staff Team
+                </button>
+              )}
 
-              <button 
-                onClick={() => { handleSelectTab('reports'); setIsMobileMoreOpen(false); }}
-                className="btn btn-outline"
-                style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
-              >
-                <BarChart3 size={18} style={{ color: '#10b981' }} /> Reports
-              </button>
+              {canAccessTab(currentShop, 'reports') && (
+                <button 
+                  onClick={() => { handleSelectTab('reports'); setIsMobileMoreOpen(false); }}
+                  className="btn btn-outline"
+                  style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
+                >
+                  <BarChart3 size={18} style={{ color: '#10b981' }} /> Reports
+                </button>
+              )}
+
+              {canAccessTab(currentShop, 'purchases') && (
+                <button 
+                  onClick={() => { handleSelectTab('purchases'); setIsMobileMoreOpen(false); }}
+                  className="btn btn-outline"
+                  style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
+                >
+                  <Truck size={18} style={{ color: 'var(--primary)' }} /> Purchases
+                </button>
+              )}
+
+              {canAccessTab(currentShop, 'expenses') && (
+                <button 
+                  onClick={() => { handleSelectTab('expenses'); setIsMobileMoreOpen(false); }}
+                  className="btn btn-outline"
+                  style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
+                >
+                  <Wallet size={18} style={{ color: 'var(--warning)' }} /> Expenses & Day Book
+                </button>
+              )}
 
               <button 
                 onClick={() => { handleSelectTab('settings'); setIsMobileMoreOpen(false); }}
                 className="btn btn-outline"
                 style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
               >
-                <Settings size={18} style={{ color: '#f59e0b' }} /> Settings
+                <Settings size={18} style={{ color: '#f59e0b' }} /> {isOwner ? 'Settings' : 'Account'}
               </button>
             </div>
 
@@ -270,9 +326,9 @@ const MainLayout: React.FC = () => {
       )}
 
       {/* Global Modals */}
-      {isCreateShopOpen && <CreateShopModal onClose={() => setIsCreateShopOpen(false)} />}
+      {isCreateShopOpen && isOwner && <CreateShopModal onClose={() => setIsCreateShopOpen(false)} />}
       
-      {isAddProductOpen && (
+      {isAddProductOpen && (editingProduct ? hasPermission('INVENTORY_EDIT') : hasPermission('INVENTORY_ADD')) && (
         <ProductModal 
           product={editingProduct}
           categories={categories}
@@ -292,7 +348,7 @@ const MainLayout: React.FC = () => {
         />
       )}
 
-      {isAddCustomerOpen && (
+      {isAddCustomerOpen && hasPermission('CUSTOMERS_MANAGE') && (
         <CustomerModal 
           onSave={async (name, mobile, address) => {
             await createCustomer(name, mobile, address);
@@ -302,7 +358,7 @@ const MainLayout: React.FC = () => {
         />
       )}
 
-      {payingCustomer && (
+      {payingCustomer && hasPermission(['PAYMENTS_RECORD', 'CUSTOMERS_MANAGE']) && (
         <PaymentModal 
           customer={payingCustomer}
           onSave={async (amountPaise, method) => {
@@ -313,9 +369,28 @@ const MainLayout: React.FC = () => {
         />
       )}
 
+      {payingBill && hasPermission(['PAYMENTS_RECORD', 'CUSTOMERS_MANAGE', 'BILLING_CREATE']) && (
+        <PaymentModal
+          bill={payingBill}
+          onSave={async (amountPaise, method) => {
+            await recordBillPayment(payingBill.id, amountPaise, method);
+            setPayingBill(null);
+          }}
+          onClose={() => setPayingBill(null)}
+        />
+      )}
+
       {viewingBill && (
         <ReceiptModal 
-          bill={viewingBill}
+          bill={bills.find((b) => b.id === viewingBill.id) || viewingBill}
+          onCollectPayment={
+            hasPermission(['PAYMENTS_RECORD', 'CUSTOMERS_MANAGE', 'BILLING_CREATE'])
+              ? (b) => {
+                  setViewingBill(null);
+                  setPayingBill(b);
+                }
+              : undefined
+          }
           onClose={() => setViewingBill(null)}
         />
       )}

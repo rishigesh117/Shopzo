@@ -9,7 +9,7 @@ router.use(authorizeShopAccess);
 
 router.get('/', requirePermission('TEAM_MANAGE'), getStaffList);
 router.post('/', requirePermission('TEAM_MANAGE'), addStaff);
-router.put('/:staffId/permissions', requirePermission('TEAM_EDIT_PERMISSIONS'), updateStaffPermissions);
+router.put('/:staffId/permissions', requirePermission('TEAM_EDIT_PERMISSIONS', 'TEAM_MANAGE'), updateStaffPermissions);
 router.delete('/:staffId', requirePermission('TEAM_MANAGE'), deleteStaff);
 
 export default router;

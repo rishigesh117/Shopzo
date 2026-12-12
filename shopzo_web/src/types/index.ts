@@ -16,6 +16,7 @@ export interface Shop {
   ownerMobile?: string;
   address?: string | null;
   role?: 'OWNER' | 'STAFF' | string;
+  permissions?: string[];
   createdAt?: number;
   updatedAt?: number;
 }
@@ -44,6 +45,7 @@ export interface Product {
   categoryId: string;
   name: string;
   brand?: string | null;
+  barcode?: string | null;
   buyingPricePaise: number;
   sellingPricePaise: number;
   quantity: number;
@@ -95,6 +97,8 @@ export interface Bill {
   customerMobileSnapshot: string;
   customerPhone?: string;
   subtotalPaise: number;
+  discountPaise?: number;
+  roundOffPaise?: number;
   grandTotalPaise: number;
   totalAmount?: number;
   paidAmountPaise: number;
@@ -103,6 +107,7 @@ export interface Bill {
   changeReturnedPaise?: number;
   pendingAmountPaise: number;
   paymentMethod?: string;
+  splitPayments?: { method: 'CASH' | 'UPI' | 'CARD'; amountPaise: number }[];
   paymentStatus: 'PAID' | 'PARTIALLY_PAID' | 'PENDING';
   items?: BillItem[];
   createdAt: number;
@@ -119,6 +124,93 @@ export interface Payment {
   createdAt: number;
 }
 
+export interface StockMovement {
+  id: string;
+  shopId: string;
+  productId: string;
+  type: 'RESTOCK' | 'ADJUSTMENT' | 'SALE' | 'RETURN' | string;
+  quantity: number;
+  reason?: string | null;
+  notes?: string | null;
+  createdAt: number;
+}
+
+export interface ReturnRecord {
+  id: string;
+  shopId: string;
+  billId: string;
+  billItemId: string;
+  productId: string;
+  quantityReturned: number;
+  refundAmountPaise: number;
+  stockRestored: boolean;
+  reason?: string | null;
+  createdAt: number;
+}
+
+export interface Supplier {
+  id: string;
+  shopId: string;
+  name: string;
+  mobileNumber: string;
+  address?: string | null;
+  totalPurchasePaise: number;
+  outstandingPayablePaise: number;
+  createdAt: number;
+  updatedAt?: number;
+  deleted?: boolean;
+}
+
+export interface PurchaseItem {
+  productId: string;
+  productNameSnapshot: string;
+  quantity: number;
+  unit: string;
+  buyingPricePaise: number;
+  subtotalPaise: number;
+}
+
+export interface PurchaseBill {
+  id: string;
+  shopId: string;
+  purchaseNumber: string;
+  supplierId: string;
+  supplierNameSnapshot: string;
+  items: PurchaseItem[];
+  totalAmountPaise: number;
+  paidAmountPaise: number;
+  pendingAmountPaise: number;
+  paymentMethod: 'CASH' | 'UPI' | 'CARD' | 'CREDIT' | string;
+  paymentStatus: 'PAID' | 'PARTIALLY_PAID' | 'PENDING';
+  notes?: string | null;
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export interface SupplierPayment {
+  id: string;
+  shopId: string;
+  supplierId: string;
+  purchaseBillId?: string | null;
+  amountPaise: number;
+  paymentMethod: 'CASH' | 'UPI' | 'CARD';
+  notes?: string | null;
+  createdAt: number;
+}
+
+export interface Expense {
+  id: string;
+  shopId: string;
+  category: string;
+  title: string;
+  amountPaise: number;
+  paymentMethod: 'CASH' | 'UPI' | 'CARD';
+  notes?: string | null;
+  createdAt: number;
+  updatedAt?: number;
+  deleted?: boolean;
+}
+
 export interface Staff {
   staffId: string;
   userId: string;
@@ -130,7 +222,19 @@ export interface Staff {
 
 export interface SyncOperation {
   id: string;
-  entityType: 'PRODUCT' | 'CATEGORY' | 'CUSTOMER' | 'BILL' | 'BILL_ITEM' | 'PAYMENT' | 'RETURN' | 'STOCK_MOVEMENT';
+  entityType:
+    | 'PRODUCT'
+    | 'CATEGORY'
+    | 'CUSTOMER'
+    | 'BILL'
+    | 'BILL_ITEM'
+    | 'PAYMENT'
+    | 'RETURN'
+    | 'STOCK_MOVEMENT'
+    | 'SUPPLIER'
+    | 'PURCHASE_BILL'
+    | 'SUPPLIER_PAYMENT'
+    | 'EXPENSE';
   entityId: string;
   operationType: 'CREATE' | 'UPDATE' | 'DELETE';
   payload: string;
@@ -141,7 +245,9 @@ export interface SyncOperation {
 export interface CartItem {
   product: Product;
   quantity: number;
+  unit?: string;
   unitPricePaise: number;
   subtotalPaise: number;
+  isCustomPrice?: boolean;
   selectedTier?: PriceTier;
 }

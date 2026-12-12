@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { Users, UserPlus, Search, IndianRupee, Phone, CheckCircle2 } from 'lucide-react';
+import { Users, UserPlus, Search, IndianRupee, Phone, CheckCircle2, MessageCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { Customer } from '../types';
-import { formatMoney, formatDateOnly } from '../utils/format';
+import { formatMoney, formatDateOnly, buildWhatsAppUrl } from '../utils/format';
 
 interface CustomersPageProps {
   onOpenAddCustomer: () => void;
@@ -11,7 +12,19 @@ interface CustomersPageProps {
 
 export const CustomersPage: React.FC<CustomersPageProps> = ({ onOpenAddCustomer, onRecordPayment }) => {
   const { customers } = useApp();
+  const { hasPermission, currentShop } = useAuth();
+  const canManageCustomers = hasPermission('CUSTOMERS_MANAGE');
+  const canRecordPayment = hasPermission(['PAYMENTS_RECORD', 'CUSTOMERS_MANAGE']);
   const [search, setSearch] = useState('');
+
+  const handleSendReminder = (c: Customer) => {
+    const msg = [
+      `Hello ${c.name},`,
+      `Friendly reminder from *${currentShop?.name || 'Shopzo Store'}*: your pending Khata balance is *${formatMoney(c.outstandingDuePaise)}*.`,
+      `Thank you!`,
+    ].join('\n');
+    window.open(buildWhatsAppUrl(c.mobileNumber, msg), '_blank', 'noopener,noreferrer');
+  };
 
   const filteredCustomers = useMemo(() => {
     return customers.filter(
@@ -37,9 +50,11 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onOpenAddCustomer,
           <h1>Customers & Khata Ledger</h1>
           <p>Track customer accounts, credit balances, and payment histories.</p>
         </div>
-        <button onClick={onOpenAddCustomer} className="btn btn-primary">
-          <UserPlus size={18} /> Add New Customer
-        </button>
+        {canManageCustomers && (
+          <button onClick={onOpenAddCustomer} className="btn btn-primary">
+            <UserPlus size={18} /> Add New Customer
+          </button>
+        )}
       </div>
 
       {/* Summary Cards */}
@@ -145,20 +160,34 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onOpenAddCustomer,
                   </td>
                   <td>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                      {hasDue ? (
+                      {hasDue && (
                         <button
-                          onClick={() => onRecordPayment(c)}
-                          className="btn btn-primary btn-sm"
-                        >
-                          <IndianRupee size={14} /> Clear Dues
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => onRecordPayment(c)}
+                          onClick={() => handleSendReminder(c)}
                           className="btn btn-outline btn-sm"
+                          style={{ color: '#16a34a', borderColor: 'rgba(22, 163, 74, 0.35)' }}
+                          title="Send WhatsApp payment reminder"
                         >
-                          Record Payment
+                          <MessageCircle size={14} /> Remind
                         </button>
+                      )}
+                      {canRecordPayment ? (
+                        hasDue ? (
+                          <button
+                            onClick={() => onRecordPayment(c)}
+                            className="btn btn-primary btn-sm"
+                          >
+                            <IndianRupee size={14} /> Clear Dues
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => onRecordPayment(c)}
+                            className="btn btn-outline btn-sm"
+                          >
+                            Record Payment
+                          </button>
+                        )
+                      ) : (
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>View only</span>
                       )}
                     </div>
                   </td>
