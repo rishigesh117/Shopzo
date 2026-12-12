@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { hashPassword, comparePassword, generateToken, generateShopCode } from '../utils/auth';
-import { pool, memoryDb, useMemoryDb, setUseMemoryDb, ensureCloudSchema } from '../db';
+import { pool, memoryDb, useMemoryDb, setUseMemoryDb, ensureCloudSchema, setLastDbError } from '../db';
 
 /** Records login timestamps and counts in both PostgreSQL and memoryDb without failing auth if logging errors. */
 async function recordLoginActivity(params: {
@@ -116,6 +116,7 @@ export async function register(req: AuthenticatedRequest, res: Response) {
     const token = generateToken({ userId, mobileNumber: cleanMobile, name });
     return res.status(201).json({ token, user: { id: userId, mobileNumber: cleanMobile, name } });
   } catch (err) {
+    setLastDbError(err);
     console.warn('Postgres register failed, falling back to memory store:', err);
     setUseMemoryDb(true);
     return handleMemoryRegister();
@@ -317,6 +318,7 @@ export async function login(req: AuthenticatedRequest, res: Response) {
       shops: mappedShops
     });
   } catch (err) {
+    setLastDbError(err);
     console.warn('Postgres login failed, falling back to memory store:', err);
     setUseMemoryDb(true);
     return handleMemoryLogin();

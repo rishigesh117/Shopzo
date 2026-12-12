@@ -5,10 +5,29 @@ dotenv.config();
 
 const ACTIVE_CLOUD_DB = 'postgresql://shopzo_admin:3feFSiUacri6udSt820m1c8dumWX9bXd@dpg-dbac906i0phs739p3hng-a.oregon-postgres.render.com:5432/shopzo_3ojh';
 
-let connectionString = process.env.DATABASE_URL || ACTIVE_CLOUD_DB;
-if (connectionString.includes('dpg-dail99lg1s2s73fq402g')) {
-  connectionString = ACTIVE_CLOUD_DB;
+function sanitizeConnectionString(raw: string): string {
+  let clean = (raw || '').trim();
+  if (clean.toLowerCase().startsWith('psql ')) {
+    clean = clean.slice(5).trim();
+  }
+  if ((clean.startsWith("'") && clean.endsWith("'")) || (clean.startsWith('"') && clean.endsWith('"'))) {
+    clean = clean.slice(1, -1).trim();
+  }
+  try {
+    const parsed = new URL(clean);
+    parsed.searchParams.delete('channel_binding');
+    parsed.searchParams.delete('sslmode');
+    return parsed.toString();
+  } catch {
+    return clean;
+  }
 }
+
+let rawConnectionString = process.env.DATABASE_URL || ACTIVE_CLOUD_DB;
+if (rawConnectionString.includes('dpg-dail99lg1s2s73fq402g')) {
+  rawConnectionString = ACTIVE_CLOUD_DB;
+}
+const connectionString = sanitizeConnectionString(rawConnectionString);
 
 const isCloudDb = !connectionString.includes('localhost') && !connectionString.includes('127.0.0.1');
 
@@ -17,8 +36,14 @@ export const pool = new Pool({
   ssl: isCloudDb ? { rejectUnauthorized: false } : undefined,
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 15000,
 });
+
+export let lastDbError: string | null = null;
+export function setLastDbError(err: any) {
+  const msg = err?.message || (err ? String(err) : null);
+  lastDbError = msg ? msg.replace(/postgresql:\/\/[^@\s]+@/gi, 'postgresql://***@') : null;
+}
 
 import fs from 'fs';
 import path from 'path';
@@ -495,6 +520,7 @@ export async function ensureCloudSchema(): Promise<void> {
       `);
     } catch (err: any) {
       schemaEnsurePromise = null;
+      setLastDbError(err);
       console.warn('Cloud schema migration skipped/failed:', err?.message || err);
     }
   })();
@@ -505,8 +531,12 @@ export async function ensureCloudSchema(): Promise<void> {
 // Probe PostgreSQL once on startup so unreachable DBs switch to disk-backed memoryDb immediately
 if (!useMemoryDb) {
   pool.query('SELECT 1')
-    .then(() => ensureCloudSchema())
+    .then(() => {
+      setLastDbError(null);
+      return ensureCloudSchema();
+    })
     .catch((err) => {
+      setLastDbError(err);
       console.warn('PostgreSQL unavailable at startup, using persistent memoryDb:', err?.message || err);
       setUseMemoryDb(true);
     });

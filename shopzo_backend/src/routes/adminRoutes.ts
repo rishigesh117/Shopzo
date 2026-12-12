@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { pool, memoryDb, useMemoryDb, ensureCloudSchema } from '../db';
+import { pool, memoryDb, useMemoryDb, ensureCloudSchema, lastDbError } from '../db';
 import { authenticateUser, AuthenticatedRequest } from '../middleware/authMiddleware';
 
 const router = Router();
@@ -72,6 +72,7 @@ router.get('/login-stats', authenticateUser, async (req: AuthenticatedRequest, r
 
     return res.json({
       storageMode: 'IN_MEMORY_FALLBACK',
+      dbError: lastDbError,
       summary: {
         totalUsers: usersList.length,
         totalOwners: usersList.filter((u) => u.roles.includes('OWNER')).length,
