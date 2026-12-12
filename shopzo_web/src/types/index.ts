@@ -218,6 +218,45 @@ export interface Staff {
   mobileNumber: string;
   role: 'OWNER' | 'STAFF';
   permissions: string[];
+  loginCount?: number;
+  lastLoginAt?: number | null;
+}
+
+export interface PlatformLoginUser {
+  id: string;
+  name: string;
+  mobileNumber: string;
+  roles: string[];
+  shopNames: string[];
+  loginCount: number;
+  lastLoginAt: number | null;
+  createdAt: number;
+}
+
+export interface PlatformLoginEvent {
+  id: string;
+  userId: string;
+  mobileNumber: string;
+  name: string;
+  roleSummary: string;
+  shopCount: number;
+  source: string;
+  createdAt: number;
+}
+
+export interface PlatformLoginStats {
+  storageMode: 'POSTGRESQL' | 'IN_MEMORY_FALLBACK';
+  summary: {
+    totalUsers: number;
+    totalOwners: number;
+    totalStaff: number;
+    totalShops: number;
+    totalLogins: number;
+    activeTodayUsers: number;
+    loginsToday: number;
+  };
+  users: PlatformLoginUser[];
+  recentLogins: PlatformLoginEvent[];
 }
 
 export interface SyncOperation {

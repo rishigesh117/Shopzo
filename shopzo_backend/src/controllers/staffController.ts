@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { hashPassword } from '../utils/auth';
-import { pool, memoryDb, useMemoryDb, setUseMemoryDb } from '../db';
+import { pool, memoryDb, useMemoryDb, setUseMemoryDb, ensureCloudSchema } from '../db';
 
 export async function getStaffList(req: AuthenticatedRequest, res: Response) {
   const shopId = req.shopId!;
@@ -18,7 +18,9 @@ export async function getStaffList(req: AuthenticatedRequest, res: Response) {
           name: user ? user.name : 'Staff',
           mobileNumber: user ? user.mobileNumber : '',
           role: perm.role,
-          permissions: perm.permissions
+          permissions: perm.permissions,
+          loginCount: Number(user?.loginCount) || 0,
+          lastLoginAt: user?.lastLoginAt ? Number(user.lastLoginAt) : null,
         });
       }
     }
@@ -30,8 +32,10 @@ export async function getStaffList(req: AuthenticatedRequest, res: Response) {
   }
 
   try {
+    await ensureCloudSchema();
     const resStaff = await pool.query(
-      `SELECT sp.id as staff_id, u.id as user_id, u.name, u.mobile_number, sp.role, sp.permissions
+      `SELECT sp.id as staff_id, u.id as user_id, u.name, u.mobile_number, sp.role, sp.permissions,
+              COALESCE(u.login_count, 0) as login_count, u.last_login_at
        FROM staff_permissions sp
        JOIN users u ON sp.user_id = u.id
        WHERE sp.shop_id = $1`,
@@ -44,7 +48,9 @@ export async function getStaffList(req: AuthenticatedRequest, res: Response) {
       name: r.name,
       mobileNumber: r.mobile_number,
       role: r.role,
-      permissions: typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions
+      permissions: typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions,
+      loginCount: Number(r.login_count) || 0,
+      lastLoginAt: r.last_login_at ? Number(r.last_login_at) : null,
     }));
 
     return res.json({ staff: formatted });

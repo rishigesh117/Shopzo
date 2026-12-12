@@ -6,8 +6,21 @@ CREATE TABLE IF NOT EXISTS users (
     mobile_number VARCHAR(20) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     name VARCHAR(100) NOT NULL,
+    login_count INT NOT NULL DEFAULT 0,
+    last_login_at BIGINT,
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS login_logs (
+    id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    mobile_number VARCHAR(20) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    role_summary VARCHAR(50) NOT NULL DEFAULT 'OWNER',
+    shop_count INT NOT NULL DEFAULT 0,
+    source VARCHAR(20) NOT NULL DEFAULT 'web',
+    created_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS shops (

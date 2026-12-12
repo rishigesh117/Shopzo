@@ -2,7 +2,56 @@ import { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { hashPassword, comparePassword, generateToken, generateShopCode } from '../utils/auth';
-import { pool, memoryDb, useMemoryDb, setUseMemoryDb } from '../db';
+import { pool, memoryDb, useMemoryDb, setUseMemoryDb, ensureCloudSchema } from '../db';
+
+/** Records login timestamps and counts in both PostgreSQL and memoryDb without failing auth if logging errors. */
+async function recordLoginActivity(params: {
+  userId: string;
+  mobileNumber: string;
+  name: string;
+  roleSummary: string;
+  shopCount: number;
+  source: string;
+}) {
+  const now = Date.now();
+  const memUser = memoryDb.users.get(params.userId);
+  if (memUser) {
+    memUser.loginCount = (Number(memUser.loginCount) || 0) + 1;
+    memUser.lastLoginAt = now;
+    memUser.updatedAt = now;
+  }
+  memoryDb.loginLogs.unshift({
+    id: uuidv4(),
+    userId: params.userId,
+    mobileNumber: params.mobileNumber,
+    name: params.name,
+    roleSummary: params.roleSummary,
+    shopCount: params.shopCount,
+    source: params.source,
+    createdAt: now,
+  });
+  if (memoryDb.loginLogs.length > 500) {
+    memoryDb.loginLogs = memoryDb.loginLogs.slice(0, 500);
+  }
+  memoryDb.saveToDisk();
+
+  if (!useMemoryDb) {
+    try {
+      await ensureCloudSchema();
+      await pool.query(
+        'UPDATE users SET login_count = COALESCE(login_count, 0) + 1, last_login_at = $1 WHERE id = $2',
+        [now, params.userId]
+      );
+      await pool.query(
+        `INSERT INTO login_logs (id, user_id, mobile_number, name, role_summary, shop_count, source, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [uuidv4(), params.userId, params.mobileNumber, params.name, params.roleSummary, params.shopCount, params.source, now]
+      );
+    } catch (err) {
+      console.warn('Could not persist login activity to Postgres:', err);
+    }
+  }
+}
 
 /** Map a raw PostgreSQL shop row (snake_case) to camelCase for the Android client */
 function mapShopRow(row: any): any {
@@ -30,6 +79,7 @@ export async function register(req: AuthenticatedRequest, res: Response) {
   }
 
   const cleanMobile = mobileNumber.trim();
+  const clientSource = String(req.body.source || req.headers['x-client-source'] || 'web').slice(0, 20);
   const userId = uuidv4();
   const passwordHash = await hashPassword(password);
   const now = Date.now();
@@ -78,6 +128,7 @@ export async function login(req: AuthenticatedRequest, res: Response) {
   }
 
   const cleanMobile = mobileNumber.trim();
+  const clientSource = String(req.body.source || req.headers['x-client-source'] || 'web').slice(0, 20);
 
   const handleMemoryLogin = async () => {
     let targetUser: any = null;
@@ -201,6 +252,16 @@ export async function login(req: AuthenticatedRequest, res: Response) {
       userShops.push(defaultShop);
     }
 
+    const roleSummary = userShops.some((s) => s.role === 'OWNER') ? 'OWNER' : 'STAFF';
+    await recordLoginActivity({
+      userId: targetUser.id,
+      mobileNumber: targetUser.mobileNumber,
+      name: targetUser.name,
+      roleSummary,
+      shopCount: userShops.length,
+      source: clientSource,
+    });
+
     return res.json({ token, user: { id: targetUser.id, mobileNumber: targetUser.mobileNumber, name: targetUser.name }, shops: userShops });
   };
 
@@ -237,10 +298,21 @@ export async function login(req: AuthenticatedRequest, res: Response) {
       [user.id]
     );
 
+    const mappedShops = shopsRes.rows.map(mapShopRow);
+    const roleSummary = mappedShops.some((s: any) => s.role === 'OWNER') ? 'OWNER' : 'STAFF';
+    await recordLoginActivity({
+      userId: user.id,
+      mobileNumber: user.mobile_number,
+      name: user.name,
+      roleSummary,
+      shopCount: mappedShops.length,
+      source: clientSource,
+    });
+
     return res.json({
       token,
       user: { id: user.id, mobileNumber: user.mobile_number, name: user.name },
-      shops: shopsRes.rows.map(mapShopRow)
+      shops: mappedShops
     });
   } catch (err) {
     console.warn('Postgres login failed, falling back to memory store:', err);
@@ -263,6 +335,7 @@ export async function resetPassword(req: AuthenticatedRequest, res: Response) {
   }
 
   const cleanMobile = mobileNumber.trim();
+  const clientSource = String(req.body.source || req.headers['x-client-source'] || 'web').slice(0, 20);
   const passwordHash = await hashPassword(newPassword);
   const now = Date.now();
 

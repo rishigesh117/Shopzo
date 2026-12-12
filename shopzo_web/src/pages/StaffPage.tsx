@@ -5,12 +5,16 @@ import {
   Key, 
   Trash2, 
   Phone, 
-  X
+  X,
+  Clock,
+  Users,
+  Activity
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import { Staff } from '../types';
 import { AVAILABLE_PERMISSIONS } from '../utils/permissions';
+import { formatDate } from '../utils/format';
 
 export const StaffPage: React.FC = () => {
   const { user, hasPermission } = useAuth();
@@ -112,6 +116,43 @@ export const StaffPage: React.FC = () => {
         )}
       </div>
 
+      {/* Team Login Activity Summary */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', marginBottom: '22px' }}>
+        <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'rgba(37, 99, 235, 0.12)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Users size={20} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Total Team Accounts</div>
+            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)' }}>{staffList.length}</div>
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.12)', color: 'var(--success)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Activity size={20} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Accounts Logged In</div>
+            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--success)' }}>
+              {staffList.filter((m) => (m.loginCount || 0) > 0 || Boolean(m.lastLoginAt)).length} / {staffList.length}
+            </div>
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.12)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Clock size={20} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Total Team Logins</div>
+            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)' }}>
+              {staffList.reduce((sum, m) => sum + (Number(m.loginCount) || 0), 0)}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Staff Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
         {staffList.map((member) => {
@@ -156,6 +197,17 @@ export const StaffPage: React.FC = () => {
 
                   <span className={`badge ${isOwner ? 'badge-primary' : 'badge-info'}`} style={{ fontSize: '0.72rem' }}>
                     {isOwner ? 'SHOP OWNER' : 'STAFF'}
+                  </span>
+                </div>
+
+                {/* Login Activity Row */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderRadius: '8px', background: 'var(--surface-raised)', fontSize: '0.78rem', marginBottom: '12px' }}>
+                  <span style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                    <Clock size={13} />
+                    {member.lastLoginAt ? `Last login: ${formatDate(member.lastLoginAt)}` : 'Never logged in'}
+                  </span>
+                  <span style={{ fontWeight: 700, color: 'var(--primary)' }}>
+                    {member.loginCount || 0} {member.loginCount === 1 ? 'login' : 'logins'}
                   </span>
                 </div>
 

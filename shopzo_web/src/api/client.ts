@@ -14,7 +14,8 @@ import {
   Supplier,
   PurchaseBill,
   SupplierPayment,
-  Expense
+  Expense,
+  PlatformLoginStats
 } from '../types';
 
 const DEFAULT_API_URL = 'https://shopzo-nine.vercel.app';
@@ -99,7 +100,7 @@ export class ApiClient {
   async login(mobileNumber: string, password: string): Promise<{ token: string; user: User; shops: Shop[] }> {
     return this.request('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ mobileNumber, password }),
+      body: JSON.stringify({ mobileNumber, password, source: 'web' }),
     });
   }
 
@@ -249,7 +250,13 @@ export class ApiClient {
     });
   }
 
-  // --- Admin / Reset Testing Data ---
+  // --- Admin / Platform Stats & Reset Testing Data ---
+  async getPlatformLoginStats(adminKey?: string): Promise<PlatformLoginStats> {
+    return this.request('/api/admin/login-stats', {
+      headers: adminKey ? { 'x-admin-key': adminKey } : undefined,
+    });
+  }
+
   async resetAllData(): Promise<{ success: boolean; message: string }> {
     return this.request('/api/admin/reset-all-data', {
       method: 'POST',

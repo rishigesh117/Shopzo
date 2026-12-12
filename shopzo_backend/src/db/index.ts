@@ -42,6 +42,7 @@ class InMemoryDb {
   purchaseBills: Map<string, any> = new Map();
   supplierPayments: Map<string, any> = new Map();
   expenses: Map<string, any> = new Map();
+  loginLogs: Array<any> = [];
 
   constructor() {
     this.loadFromDisk();
@@ -66,6 +67,7 @@ class InMemoryDb {
         purchaseBills: Array.from(this.purchaseBills.entries()),
         supplierPayments: Array.from(this.supplierPayments.entries()),
         expenses: Array.from(this.expenses.entries()),
+        loginLogs: this.loginLogs.slice(0, 500),
       };
       fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
     } catch (e) {
@@ -93,6 +95,7 @@ class InMemoryDb {
         if (data.purchaseBills) this.purchaseBills = new Map(data.purchaseBills);
         if (data.supplierPayments) this.supplierPayments = new Map(data.supplierPayments);
         if (data.expenses) this.expenses = new Map(data.expenses);
+        if (Array.isArray(data.loginLogs)) this.loginLogs = data.loginLogs;
       }
     } catch (e) {
       console.warn('Could not load persistent shopzo_data.json:', e);
@@ -232,6 +235,7 @@ class InMemoryDb {
     this.purchaseBills.clear();
     this.supplierPayments.clear();
     this.expenses.clear();
+    this.loginLogs = [];
     this.seedDefaults();
     this.saveToDisk();
   }
@@ -254,6 +258,8 @@ export async function ensureCloudSchema(): Promise<void> {
   schemaEnsurePromise = (async () => {
     try {
       await pool.query(`
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS login_count INT NOT NULL DEFAULT 0;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at BIGINT;
         ALTER TABLE products ADD COLUMN IF NOT EXISTS barcode VARCHAR(100);
         ALTER TABLE products ADD COLUMN IF NOT EXISTS price_tiers JSONB DEFAULT '[]'::jsonb;
         ALTER TABLE bills ADD COLUMN IF NOT EXISTS discount_paise BIGINT NOT NULL DEFAULT 0;
@@ -338,6 +344,17 @@ export async function ensureCloudSchema(): Promise<void> {
           created_at BIGINT NOT NULL,
           updated_at BIGINT NOT NULL,
           deleted BOOLEAN NOT NULL DEFAULT FALSE
+        );
+
+        CREATE TABLE IF NOT EXISTS login_logs (
+          id VARCHAR(64) PRIMARY KEY,
+          user_id VARCHAR(64) NOT NULL,
+          mobile_number VARCHAR(20) NOT NULL,
+          name VARCHAR(100) NOT NULL,
+          role_summary VARCHAR(50) NOT NULL DEFAULT 'OWNER',
+          shop_count INT NOT NULL DEFAULT 0,
+          source VARCHAR(20) NOT NULL DEFAULT 'web',
+          created_at BIGINT NOT NULL
         );
       `);
     } catch (err: any) {
