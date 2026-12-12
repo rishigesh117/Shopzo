@@ -258,6 +258,124 @@ export async function ensureCloudSchema(): Promise<void> {
   schemaEnsurePromise = (async () => {
     try {
       await pool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+          id VARCHAR(64) PRIMARY KEY,
+          mobile_number VARCHAR(20) UNIQUE NOT NULL,
+          password_hash VARCHAR(255) NOT NULL,
+          name VARCHAR(100) NOT NULL,
+          login_count INT NOT NULL DEFAULT 0,
+          last_login_at BIGINT,
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS shops (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_code VARCHAR(20) UNIQUE NOT NULL,
+          name VARCHAR(100) NOT NULL,
+          owner_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+          address VARCHAR(255),
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS staff_permissions (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          role VARCHAR(20) NOT NULL DEFAULT 'STAFF',
+          permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL,
+          CONSTRAINT uk_shop_user UNIQUE (shop_id, user_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS categories (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          name VARCHAR(100) NOT NULL,
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL,
+          deleted BOOLEAN NOT NULL DEFAULT FALSE
+        );
+
+        CREATE TABLE IF NOT EXISTS products (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          category_id VARCHAR(64) NOT NULL,
+          name VARCHAR(100) NOT NULL,
+          brand VARCHAR(100),
+          barcode VARCHAR(100),
+          buying_price_paise BIGINT NOT NULL DEFAULT 0,
+          selling_price_paise BIGINT NOT NULL DEFAULT 0,
+          quantity NUMERIC(12, 3) NOT NULL DEFAULT 0,
+          unit VARCHAR(20) NOT NULL DEFAULT 'PCS',
+          min_stock_level NUMERIC(12, 3) NOT NULL DEFAULT 0,
+          price_tiers JSONB DEFAULT '[]'::jsonb,
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL,
+          deleted BOOLEAN NOT NULL DEFAULT FALSE
+        );
+
+        CREATE TABLE IF NOT EXISTS customers (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          name VARCHAR(100) NOT NULL,
+          mobile_number VARCHAR(20) NOT NULL,
+          address VARCHAR(255),
+          total_purchase_paise BIGINT NOT NULL DEFAULT 0,
+          outstanding_due_paise BIGINT NOT NULL DEFAULT 0,
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL,
+          deleted BOOLEAN NOT NULL DEFAULT FALSE
+        );
+
+        CREATE TABLE IF NOT EXISTS bills (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          bill_number VARCHAR(50) NOT NULL,
+          customer_id VARCHAR(64),
+          customer_name_snapshot VARCHAR(100) NOT NULL DEFAULT 'Walk-in Customer',
+          customer_mobile_snapshot VARCHAR(20) NOT NULL DEFAULT '',
+          subtotal_paise BIGINT NOT NULL DEFAULT 0,
+          discount_paise BIGINT NOT NULL DEFAULT 0,
+          round_off_paise BIGINT NOT NULL DEFAULT 0,
+          grand_total_paise BIGINT NOT NULL DEFAULT 0,
+          paid_amount_paise BIGINT NOT NULL DEFAULT 0,
+          received_amount_paise BIGINT NOT NULL DEFAULT 0,
+          change_returned_paise BIGINT NOT NULL DEFAULT 0,
+          pending_amount_paise BIGINT NOT NULL DEFAULT 0,
+          payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+          split_payments JSONB,
+          payment_status VARCHAR(20) NOT NULL DEFAULT 'PAID',
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL,
+          CONSTRAINT uk_shop_bill_number UNIQUE (shop_id, bill_number)
+        );
+
+        CREATE TABLE IF NOT EXISTS bill_items (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          bill_id VARCHAR(64) NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+          product_id VARCHAR(64) NOT NULL,
+          product_name_snapshot VARCHAR(100) NOT NULL,
+          quantity NUMERIC(12, 3) NOT NULL,
+          unit VARCHAR(20) NOT NULL,
+          selling_price_paise BIGINT NOT NULL,
+          buying_price_paise BIGINT NOT NULL,
+          subtotal_paise BIGINT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS payments (
+          id VARCHAR(64) PRIMARY KEY,
+          shop_id VARCHAR(64) NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+          bill_id VARCHAR(64),
+          customer_id VARCHAR(64),
+          amount_paise BIGINT NOT NULL,
+          payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+          created_at BIGINT NOT NULL
+        );
+
         ALTER TABLE users ADD COLUMN IF NOT EXISTS login_count INT NOT NULL DEFAULT 0;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at BIGINT;
         ALTER TABLE products ADD COLUMN IF NOT EXISTS barcode VARCHAR(100);
@@ -356,6 +474,24 @@ export async function ensureCloudSchema(): Promise<void> {
           source VARCHAR(20) NOT NULL DEFAULT 'web',
           created_at BIGINT NOT NULL
         );
+
+        INSERT INTO users (id, mobile_number, password_hash, name, created_at, updated_at)
+        VALUES
+          ('user-owner-8870635581', '8870635581', '$2a$10$3lQyBiZSAfU5ZSFyk3TEguWuP4s6zXfex8wPu8YCFPV53LnGOdK5O', 'Rishi', EXTRACT(EPOCH FROM NOW())::BIGINT * 1000, EXTRACT(EPOCH FROM NOW())::BIGINT * 1000),
+          ('user-demo-9876543210', '9876543210', '$2a$10$s50TJ9JPzGqbqA96QFPc0OqfYBvIt70OLRGv9kOvdS6tV3WR4OlTO', 'Demo Merchant', EXTRACT(EPOCH FROM NOW())::BIGINT * 1000, EXTRACT(EPOCH FROM NOW())::BIGINT * 1000)
+        ON CONFLICT DO NOTHING;
+
+        INSERT INTO shops (id, shop_code, name, owner_id, address, created_at, updated_at)
+        VALUES
+          ('shop-default-001', 'SZ-5R5SFJ', 'Siva electricals', 'user-owner-8870635581', 'Main Bazaar Road', EXTRACT(EPOCH FROM NOW())::BIGINT * 1000, EXTRACT(EPOCH FROM NOW())::BIGINT * 1000),
+          ('shop-demo-001', 'SZ-DEMO1', 'Demo Supermarket', 'user-demo-9876543210', '123 Market Street', EXTRACT(EPOCH FROM NOW())::BIGINT * 1000, EXTRACT(EPOCH FROM NOW())::BIGINT * 1000)
+        ON CONFLICT DO NOTHING;
+
+        INSERT INTO staff_permissions (id, shop_id, user_id, role, permissions, created_at, updated_at)
+        VALUES
+          ('perm-owner-001', 'shop-default-001', 'user-owner-8870635581', 'OWNER', '["ALL"]'::jsonb, EXTRACT(EPOCH FROM NOW())::BIGINT * 1000, EXTRACT(EPOCH FROM NOW())::BIGINT * 1000),
+          ('perm-demo-001', 'shop-demo-001', 'user-demo-9876543210', 'OWNER', '["ALL"]'::jsonb, EXTRACT(EPOCH FROM NOW())::BIGINT * 1000, EXTRACT(EPOCH FROM NOW())::BIGINT * 1000)
+        ON CONFLICT DO NOTHING;
       `);
     } catch (err: any) {
       schemaEnsurePromise = null;

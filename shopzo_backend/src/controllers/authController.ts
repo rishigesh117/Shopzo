@@ -102,6 +102,7 @@ export async function register(req: AuthenticatedRequest, res: Response) {
   }
 
   try {
+    await ensureCloudSchema();
     const existing = await pool.query('SELECT * FROM users WHERE mobile_number = $1', [cleanMobile]);
     if (existing.rows.length > 0) {
       return res.status(409).json({ error: 'User with this mobile number already exists' });
@@ -270,6 +271,7 @@ export async function login(req: AuthenticatedRequest, res: Response) {
   }
 
   try {
+    await ensureCloudSchema();
     const userRes = await pool.query('SELECT * FROM users WHERE mobile_number = $1', [cleanMobile]);
     if (userRes.rows.length === 0) {
       return res.status(401).json({ error: 'Incorrect mobile number or password' });
@@ -368,6 +370,7 @@ export async function resetPassword(req: AuthenticatedRequest, res: Response) {
   }
 
   try {
+    await ensureCloudSchema();
     const userRes = await pool.query('SELECT * FROM users WHERE mobile_number = $1', [cleanMobile]);
     if (userRes.rows.length === 0) {
       return res.status(404).json({ error: 'No account registered with this mobile number' });
