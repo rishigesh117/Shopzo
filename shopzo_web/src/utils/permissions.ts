@@ -47,12 +47,20 @@ export function hasShopPermission(shop: Shop | null | undefined, required: strin
   return perms.includes(required);
 }
 
-export function canAccessTab(shop: Shop | null | undefined, tab: string): boolean {
+export const PLATFORM_ADMIN_MOBILE = '8870635581';
+
+export function isPlatformOwnerUser(mobileNumber?: string | null): boolean {
+  return (mobileNumber || '').trim() === PLATFORM_ADMIN_MOBILE;
+}
+
+export function canAccessTab(shop: Shop | null | undefined, tab: string, userMobile?: string | null): boolean {
   if (!shop) return false;
   switch (tab) {
     case 'dashboard':
     case 'settings':
       return true;
+    case 'platform-admin':
+      return isPlatformOwnerUser(userMobile);
     case 'billing':
       return hasShopPermission(shop, 'BILLING_CREATE');
     case 'products':

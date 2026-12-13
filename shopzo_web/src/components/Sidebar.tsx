@@ -13,7 +13,8 @@ import {
   ChevronDown,
   Cloud,
   Truck,
-  Wallet
+  Wallet,
+  ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { canAccessTab } from '../utils/permissions';
@@ -39,7 +40,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onOpe
     { id: 'staff', label: 'Staff Management', icon: UserCheck },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
     { id: 'settings', label: isOwner ? 'Shop Settings' : 'Account & Store', icon: Settings },
-  ].filter((item) => canAccessTab(currentShop, item.id));
+    { id: 'platform-admin', label: 'Platform Admin', icon: ShieldCheck },
+  ].filter((item) => canAccessTab(currentShop, item.id, user?.mobileNumber));
 
   return (
     <aside className="sidebar">

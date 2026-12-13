@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { 
   User, 
   Store, 
@@ -13,10 +13,7 @@ import {
   Check, 
   Laptop,
   Download,
-  Upload,
-  Users,
-  Activity,
-  Lock
+  Upload
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
@@ -24,40 +21,12 @@ import { api } from '../api/client';
 import { CreateShopModal } from '../components/CreateShopModal';
 import { formatDate } from '../utils/format';
 import { PERMISSION_LABEL_MAP, canAccessTab } from '../utils/permissions';
-import type { PlatformLoginStats } from '../types';
 
 export const SettingsPage: React.FC = () => {
   const { user, currentShop, shops, switchShop, logout, isOwner } = useAuth();
   const { syncData, isSyncing, lastSyncedAt, products, customers, bills, showToast } = useApp();
   const [isCreateShopOpen, setIsCreateShopOpen] = useState(false);
   const staffPermissions = currentShop?.permissions || [];
-
-  const isDefaultPlatformAdmin = user?.mobileNumber === '8870635581';
-  const [platformStats, setPlatformStats] = useState<PlatformLoginStats | null>(null);
-  const [statsLoading, setStatsLoading] = useState(false);
-  const [statsError, setStatsError] = useState<string | null>(null);
-  const [adminKeyInput, setAdminKeyInput] = useState('');
-  const [showAdminUnlock, setShowAdminUnlock] = useState(false);
-
-  const loadPlatformStats = useCallback(async (keyOverride?: string) => {
-    setStatsLoading(true);
-    setStatsError(null);
-    try {
-      const res = await api.getPlatformLoginStats(keyOverride);
-      setPlatformStats(res);
-      setShowAdminUnlock(false);
-    } catch (err: any) {
-      setStatsError(err?.message || 'Unable to load website login stats');
-    } finally {
-      setStatsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (isDefaultPlatformAdmin) {
-      loadPlatformStats();
-    }
-  }, [isDefaultPlatformAdmin, loadPlatformStats]);
 
   const handleManualSync = async () => {
     try {
@@ -475,204 +444,6 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Platform Website Logins & Registered Users Analytics (Visible to Platform Owner / Admin Key) */}
-      {(isDefaultPlatformAdmin || platformStats || isOwner) && (
-        <div className="card" style={{ padding: '24px', marginTop: '24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Users size={20} style={{ color: 'var(--primary)' }} />
-              <div>
-                <h2 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Website Users & Login Tracker</h2>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  See how many shop owners & staff registered and logged in to your Shopzo website.
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              {platformStats && (
-                <span className={`badge ${platformStats.storageMode === 'POSTGRESQL' ? 'badge-success' : 'badge-warning'}`}>
-                  {platformStats.storageMode === 'POSTGRESQL' ? 'PostgreSQL Persistent' : 'In-Memory Fallback'}
-                </span>
-              )}
-              {(isDefaultPlatformAdmin || platformStats) ? (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={statsLoading}
-                  onClick={() => loadPlatformStats(adminKeyInput || undefined)}
-                >
-                  <RefreshCw size={14} className={statsLoading ? 'spin-icon' : ''} /> {statsLoading ? 'Loading...' : 'Refresh'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => setShowAdminUnlock((prev) => !prev)}
-                >
-                  <Lock size={14} /> Platform Admin Access
-                </button>
-              )}
-            </div>
-          </div>
-
-          {!isDefaultPlatformAdmin && !platformStats && showAdminUnlock && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                loadPlatformStats(adminKeyInput);
-              }}
-              style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', padding: '14px', borderRadius: '10px', background: 'var(--surface-raised)', marginBottom: '14px' }}
-            >
-              <input
-                type="password"
-                className="form-input"
-                placeholder="Enter ADMIN_SECRET or sign in with 8870635581"
-                value={adminKeyInput}
-                onChange={(e) => setAdminKeyInput(e.target.value)}
-                style={{ flex: 1, minWidth: '240px' }}
-              />
-              <button type="submit" className="btn btn-primary btn-sm" disabled={statsLoading}>
-                Unlock Analytics
-              </button>
-            </form>
-          )}
-
-          {statsError && (
-            <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--danger-light)', color: 'var(--danger-dark)', fontSize: '0.84rem', marginBottom: '14px' }}>
-              {statsError}
-            </div>
-          )}
-
-          {platformStats && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              {platformStats.storageMode !== 'POSTGRESQL' && (
-                <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'var(--warning-light)', color: 'var(--warning-dark)', fontSize: '0.84rem' }}>
-                  <strong>Note:</strong> PostgreSQL is currently unreachable, so login counts are running in temporary memory fallback. Set a live <code>DATABASE_URL</code> in Vercel so login analytics persist permanently across restarts.
-                </div>
-              )}
-
-              {/* Summary KPIs */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
-                <div style={{ padding: '14px 16px', borderRadius: '10px', background: 'var(--surface-raised)' }}>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>Total Registered Users</div>
-                  <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '4px' }}>
-                    {platformStats.summary.totalUsers}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {platformStats.summary.totalOwners} owners &bull; {platformStats.summary.totalStaff} staff
-                  </div>
-                </div>
-
-                <div style={{ padding: '14px 16px', borderRadius: '10px', background: 'var(--surface-raised)' }}>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>Total Registered Shops</div>
-                  <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--primary)', marginTop: '4px' }}>
-                    {platformStats.summary.totalShops}
-                  </div>
-                </div>
-
-                <div style={{ padding: '14px 16px', borderRadius: '10px', background: 'var(--surface-raised)' }}>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>Logged In Today</div>
-                  <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--success)', marginTop: '4px' }}>
-                    {platformStats.summary.activeTodayUsers}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {platformStats.summary.loginsToday} sign-ins today
-                  </div>
-                </div>
-
-                <div style={{ padding: '14px 16px', borderRadius: '10px', background: 'var(--surface-raised)' }}>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>All-Time Website Logins</div>
-                  <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '4px' }}>
-                    {platformStats.summary.totalLogins}
-                  </div>
-                </div>
-              </div>
-
-              {/* Registered Accounts Table */}
-              <div>
-                <h3 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Activity size={16} color="var(--primary)" /> Registered Accounts ({platformStats.users.length})
-                </h3>
-                <div className="table-wrapper">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>Mobile</th>
-                        <th>Role</th>
-                        <th>Shops</th>
-                        <th style={{ textAlign: 'right' }}>Logins</th>
-                        <th>Last Login</th>
-                        <th>Joined</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {platformStats.users.map((u) => (
-                        <tr key={u.id}>
-                          <td style={{ fontWeight: 700 }}>{u.name}</td>
-                          <td style={{ fontFamily: 'monospace' }}>{u.mobileNumber}</td>
-                          <td>
-                            <span className={`badge ${u.roles.includes('OWNER') ? 'badge-primary' : 'badge-success'}`}>
-                              {u.roles.join(' / ')}
-                            </span>
-                          </td>
-                          <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                            {u.shopNames.length > 0 ? u.shopNames.join(', ') : 'No shop yet'}
-                          </td>
-                          <td style={{ textAlign: 'right', fontWeight: 700 }}>{u.loginCount}</td>
-                          <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                            {u.lastLoginAt ? formatDate(u.lastLoginAt) : 'Not recorded yet'}
-                          </td>
-                          <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                            {formatDate(u.createdAt)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Recent Login Events Table */}
-              {platformStats.recentLogins.length > 0 && (
-                <div>
-                  <h3 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '10px' }}>
-                    Recent Login Events ({platformStats.recentLogins.length})
-                  </h3>
-                  <div className="table-wrapper">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Time</th>
-                          <th>User</th>
-                          <th>Mobile</th>
-                          <th>Role</th>
-                          <th>Source</th>
-                          <th style={{ textAlign: 'right' }}>Shops</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {platformStats.recentLogins.map((ev) => (
-                          <tr key={ev.id}>
-                            <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{formatDate(ev.createdAt)}</td>
-                            <td style={{ fontWeight: 600 }}>{ev.name}</td>
-                            <td style={{ fontFamily: 'monospace' }}>{ev.mobileNumber}</td>
-                            <td><span className="badge badge-primary">{ev.roleSummary}</span></td>
-                            <td><span className="badge badge-success">{ev.source}</span></td>
-                            <td style={{ textAlign: 'right' }}>{ev.shopCount}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Modal to register new shop */}
       {isCreateShopOpen && isOwner && <CreateShopModal onClose={() => setIsCreateShopOpen(false)} />}

@@ -22,6 +22,7 @@ import { ExpensesPage } from './pages/ExpensesPage';
 import { StaffPage } from './pages/StaffPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { PlatformAdminPage } from './pages/PlatformAdminPage';
 
 import { 
   FileText, 
@@ -30,6 +31,7 @@ import {
   UserCheck, 
   BarChart3, 
   Settings, 
+  ShieldCheck,
   LogOut, 
   X, 
   Store, 
@@ -38,7 +40,7 @@ import {
 import { Bill, Product, Customer } from './types';
 import { canAccessTab } from './utils/permissions';
 
-const VALID_TABS = ['dashboard', 'billing', 'products', 'customers', 'bills', 'purchases', 'expenses', 'staff', 'reports', 'settings'];
+const VALID_TABS = ['dashboard', 'billing', 'products', 'customers', 'bills', 'purchases', 'expenses', 'staff', 'reports', 'settings', 'platform-admin'];
 
 const getInitialTab = (): string => {
   if (typeof window !== 'undefined') {
@@ -66,7 +68,7 @@ const MainLayout: React.FC = () => {
 
   // Sync tab with URL hash and sessionStorage (guarded by permissions)
   const handleSelectTab = (tab: string) => {
-    const targetTab = canAccessTab(currentShop, tab) ? tab : 'dashboard';
+    const targetTab = canAccessTab(currentShop, tab, user?.mobileNumber) ? tab : 'dashboard';
     setCurrentTab(targetTab);
     sessionStorage.setItem('shopzo_active_tab', targetTab);
     if (window.location.hash !== `#${targetTab}`) {
@@ -77,28 +79,28 @@ const MainLayout: React.FC = () => {
 
   // Redirect away from any unauthorized tab (e.g. stale hash or permission change)
   React.useEffect(() => {
-    if (currentShop && !canAccessTab(currentShop, currentTab)) {
+    if (currentShop && !canAccessTab(currentShop, currentTab, user?.mobileNumber)) {
       setCurrentTab('dashboard');
       sessionStorage.setItem('shopzo_active_tab', 'dashboard');
       if (window.location.hash !== '#dashboard') {
         window.location.hash = 'dashboard';
       }
     }
-  }, [currentShop, currentTab]);
+  }, [currentShop, currentTab, user?.mobileNumber]);
 
   // Listen to browser navigation (back/forward or direct hash entry)
   React.useEffect(() => {
     const onHashChange = () => {
       const hash = window.location.hash.replace('#', '').trim();
       if (hash && VALID_TABS.includes(hash)) {
-        const targetTab = canAccessTab(currentShop, hash) ? hash : 'dashboard';
+        const targetTab = canAccessTab(currentShop, hash, user?.mobileNumber) ? hash : 'dashboard';
         setCurrentTab(targetTab);
         sessionStorage.setItem('shopzo_active_tab', targetTab);
       }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [currentShop]);
+  }, [currentShop, user?.mobileNumber]);
 
   // Show clean loading state while validating saved session
   if (isLoading && !user) {
@@ -159,6 +161,7 @@ const MainLayout: React.FC = () => {
       case 'staff': return 'Staff & Access Management';
       case 'reports': return 'Financial Analytics & Reports';
       case 'settings': return isOwner ? 'Store & Account Settings' : 'Account & Store Info';
+      case 'platform-admin': return 'Platform Admin — Website Logins';
       default: return 'Shopzo';
     }
   };
@@ -222,6 +225,9 @@ const MainLayout: React.FC = () => {
           {currentTab === 'staff' && canAccessTab(currentShop, 'staff') && <StaffPage />}
           {currentTab === 'reports' && canAccessTab(currentShop, 'reports') && <ReportsPage />}
           {currentTab === 'settings' && <SettingsPage />}
+          {currentTab === 'platform-admin' && canAccessTab(currentShop, 'platform-admin', user?.mobileNumber) && (
+            <PlatformAdminPage />
+          )}
         </main>
       </div>
 
@@ -312,6 +318,16 @@ const MainLayout: React.FC = () => {
               >
                 <Settings size={18} style={{ color: '#f59e0b' }} /> {isOwner ? 'Settings' : 'Account'}
               </button>
+
+              {canAccessTab(currentShop, 'platform-admin', user?.mobileNumber) && (
+                <button
+                  onClick={() => { handleSelectTab('platform-admin'); setIsMobileMoreOpen(false); }}
+                  className="btn btn-outline"
+                  style={{ height: '54px', justifyContent: 'flex-start', gap: '10px' }}
+                >
+                  <ShieldCheck size={18} style={{ color: 'var(--primary)' }} /> Platform Admin
+                </button>
+              )}
             </div>
 
             <button 
